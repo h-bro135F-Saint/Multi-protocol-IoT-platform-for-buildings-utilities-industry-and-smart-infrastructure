@@ -15,6 +15,8 @@ dependencies = [
   "pyyaml",
   "chirpstack-api>=4.20.2",
   "cryptography>=51.0.1",
+  "pymodbus>=3.11",
+  "pyserial>=3.5",
 ]
 
 [dependency-groups]

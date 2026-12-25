@@ -19,6 +19,8 @@ from app.network import NetworkUnavailable
 from app.seed import seed
 from fastapi.testclient import TestClient
 
+from tests.samples import ACCESS
+
 BACKEND = Path(__file__).parent.parent / "backend"
 NOW = datetime.now(UTC).replace(microsecond=0)
 
@@ -32,6 +34,8 @@ def database():
     sys.argv = sys.argv[:1]
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
     seed(TEST_URL)
+    with psycopg.connect(TEST_URL) as conn:
+        conn.execute("UPDATE collector_access SET id = %s", [ACCESS])
     return TEST_URL
 
 
@@ -39,7 +43,8 @@ def database():
 def db(database):
     """A connection that starts with no telemetry and whose work is rolled back after the test."""
     with psycopg.connect(database, row_factory=dict_row, options="-c timezone=UTC") as conn:
-        conn.execute("""TRUNCATE device_commands, lorawan_links, raw_events, quarantined_messages, telemetry_readings, latest_device_state,
+        conn.execute("""TRUNCATE device_commands, device_checks, lorawan_links, raw_events, quarantined_messages,
+                        telemetry_readings, latest_device_state,
                         rule_states, alarm_events, alarms, work_order_notes, work_orders""")
         conn.execute("UPDATE devices SET last_seen_at = NULL")
         conn.execute("UPDATE tenants SET last_work_order = 0")

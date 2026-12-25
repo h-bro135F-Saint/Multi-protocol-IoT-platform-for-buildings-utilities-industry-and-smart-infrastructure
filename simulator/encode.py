@@ -3,19 +3,23 @@
 import base64
 import json
 import random
+import struct
 import uuid
 from datetime import datetime
 
-from adapters.registry import WIDTH, profiles
+from adapters.registry import WIDTH, profiles, register_reads
+from simulator.modbus import registers
 
 
-def _raw(spec: dict, value: float | None) -> bytes:
+def field_bytes(spec: dict, value: float | None) -> bytes:
     kind = spec["type"]
+    if kind == "f32":
+        return struct.pack(">f", value / spec.get("scale", 1))
     bits = 8 * WIDTH[kind]
     if value is None:
         return spec["missing"].to_bytes(WIDTH[kind], "big")
     low, high = (-(1 << bits - 1), (1 << bits - 1) - 2) if kind[0] == "i" else (0, (1 << bits) - 2)
-    return max(low, min(high, round(value / spec["scale"]))).to_bytes(WIDTH[kind], "big", signed=kind[0] == "i")
+    return max(low, min(high, round(value / spec.get("scale", 1)))).to_bytes(WIDTH[kind], "big", signed=kind[0] == "i")
 
 
 def profile_of(model: str) -> dict:
@@ -23,12 +27,12 @@ def profile_of(model: str) -> dict:
     return next(p for (key, _), p in reversed(profiles().items()) if key == model)
 
 
-def _value(values: dict, f: dict):
+def field_value(values: dict, f: dict):
     return values.get((f["metric"], f["channel"]) if f.get("channel") else f["metric"])
 
 
 def lorawan_payload(profile: dict, values: dict) -> bytes:
-    return b"".join(_raw(f, _value(values, f)) for f in profile["fields"])
+    return b"".join(field_bytes(f, field_value(values, f)) for f in profile["fields"])
 
 
 def read_command(profile: dict, payload: bytes) -> tuple[tuple[str, str], float] | None:
@@ -42,7 +46,8 @@ def read_command(profile: dict, payload: bytes) -> tuple[tuple[str, str], float]
     return (command["metric"], channel), raw * command.get("scale", 1)
 
 
-def message(device: dict, values: dict, at: datetime, edge: str, gateway: str) -> tuple[str, dict]:
+def message(device: dict, values: dict, at: datetime, edge: str, gateway: str,
+            access: str = "") -> tuple[str, dict]:
     """Returns (topic, body). values is keyed by metric, or by (metric, channel) for two-channel devices."""
     profile = profile_of(device["model_key"])
     ext, when = device["external_id"], at.isoformat()
@@ -59,10 +64,11 @@ def message(device: dict, values: dict, at: datetime, edge: str, gateway: str) -
             "rxInfo": [{"gatewayId": gateway, "rssi": random.randint(-112, -78), "snr": round(random.uniform(-4, 9), 1)}]}
     base = {"event_id": event_id, "observed_at": when}
     if profile["protocol"] == "modbus":
-        data = b"".join(_raw(f, _value(values, f)) for f in profile["fields"])
-        registers = [int.from_bytes(data[i:i + 2], "big") for i in range(0, len(data), 2)]
-        return f"edge/{edge}/modbus/{ext}", base | {"endpoint": "rs485-1", "function": profile["unit_function"],
-                                                    "start": profile["start"], "registers": registers}
+        memory = registers(profile, values)
+        blocks = [{"function": r["function"], "start": r["start"],
+                   "registers": [memory[r["function"], r["start"] + i] for i in range(r["count"])]}
+                  for r in register_reads(profile)]
+        return f"collector/{access}/data/{ext}", base | {"endpoint": device["modbus"][0], "blocks": blocks}
     points = [{"ref": p["ref"], "value": values[p["metric"]]} for p in profile.get("points", [])]
     if profile["protocol"] == "bacnet":
         return f"edge/{edge}/bacnet/{ext}", base | {"endpoint": "bacnet-ip", "points": points}

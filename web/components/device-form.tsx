@@ -7,7 +7,7 @@ import { JoinFields } from "@/components/link";
 import { Pending } from "@/components/ui";
 import { call, useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import type { Asset, Device, Family, Model, Site } from "@/lib/types";
+import type { Asset, Connection, Device, Family, Model, Site } from "@/lib/types";
 
 export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () => void }) {
   const { t, pick } = useI18n();
@@ -16,6 +16,7 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
   const assets = useApi<Asset[]>("assets");
   const devices = useApi<Device[]>("devices");
   const models = useApi<Model[]>("device-models");
+  const connections = useApi<Connection[]>("modbus-connections");
   const families = useApi<Family[]>("device-families");
   const [modelKey, setModelKey] = useState(device?.model_key ?? "");
   const [chosenSite, setSite] = useState(device?.site_id ?? "");
@@ -23,11 +24,14 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
   const model = models.data?.find((m) => m.key === modelKey);
   const fields = model ? [...model.install_fields.required, ...model.install_fields.optional] : [];
 
+  const modbus = model?.protocol === "modbus";
+
   const { busy, done, run, onSubmit, problem } = useSubmit(async (form) => {
     const install = Object.fromEntries(fields.filter((f) => text(form, f)).map((f) => [f, Number(form.get(f))]));
     const shared = {
       name_en: text(form, "name_en"), name_ar: text(form, "name_ar"), asset_id: text(form, "asset_id") || null,
-      gateway_device_id: text(form, "gateway") || null, expected_interval_s: readDuration(form, "interval"), install,
+      expected_interval_s: readDuration(form, "interval"), install,
+      ...(modbus ? { modbus: { connection_id: text(form, "connection"), unit_id: Number(form.get("unit")) } } : { gateway_device_id: text(form, "gateway") || null }),
     };
     if (device) {
       await call(`devices/${device.id}`, shared, "PATCH");
@@ -39,9 +43,9 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
     }
   });
 
-  if (!sites.data || !assets.data || !devices.data || !models.data || !families.data)
-    return <Pending error={sites.error ?? assets.error ?? devices.error ?? models.error ?? families.error} />;
-  const wired = model?.protocol === "modbus" || model?.protocol === "bacnet";
+  if (!sites.data || !assets.data || !devices.data || !models.data || !families.data || !connections.data)
+    return <Pending error={sites.error ?? assets.error ?? devices.error ?? models.error ?? families.error ?? connections.error} />;
+  const wired = model?.protocol === "bacnet";
   const gateways = devices.data.filter((g) => g.family_key === "gateway" && g.id !== device?.id);
 
   return (
@@ -72,12 +76,26 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
           {assets.data.filter((a) => a.site_id === siteId).map((a) => <option key={a.id} value={a.id}>{pick(a, "name")}</option>)}
         </select>
       </Field>
-      <Field label={t.through}>
+      {modbus ? (
+        <>
+          <Field label={t.modbusConnection} hint={connections.data.length ? undefined : t.noConnections}>
+            <select name="connection" required defaultValue={device?.modbus?.connection_id ?? ""}>
+              <option value="">{t.chooseConnection}</option>
+              {gateways.map((g) => (
+                <optgroup key={g.id} label={pick(g, "name")}>
+                  {connections.data!.filter((c) => c.gateway_device_id === g.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+          <Field label={t.unit} hint={t.unitHint}><input name="unit" type="number" required min={1} max={255} defaultValue={device?.modbus?.unit_id} dir="ltr" /></Field>
+        </>
+      ) : <Field label={t.through}>
         <select name="gateway" required={wired} defaultValue={device?.gateway_device_id ?? ""}>
           <option value="">{wired ? t.server["Choose a gateway"] : t.direct}</option>
           {gateways.map((g) => <option key={g.id} value={g.id}>{pick(g, "name")}</option>)}
         </select>
-      </Field>
+      </Field>}
       <Duration name="interval" label={t.interval} seconds={device?.expected_interval_s ?? 600} min={0.01} />
       {fields.length > 0 && (
         <fieldset key={modelKey}>

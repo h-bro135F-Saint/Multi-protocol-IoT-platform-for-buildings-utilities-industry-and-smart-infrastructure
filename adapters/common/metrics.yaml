@@ -45,3 +45,10 @@ fill_pct:               {unit: "%",    min: 0,    max: 100,     kind: gauge,   e
 battery_pct:            {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Battery,               ar: البطارية}
 signal_rssi_dbm:        {unit: dBm,    min: -150, max: 0,       kind: gauge,   en: Signal strength,       ar: قوة الإشارة}
 signal_snr_db:          {unit: dB,     min: -30,  max: 30,      kind: gauge,   en: Signal-to-noise,       ar: نسبة الإشارة للضوضاء}
+flow_m3_h:              {unit: m³/h,   min: -1000, max: 1000,   kind: gauge,   en: Water flow,            ar: تدفق المياه}
+water_volume_m3:        {unit: m³,     min: 0,    max: 1.0e+9,  kind: counter, en: Water used,            ar: كمية المياه المستهلكة}
+supply_voltage_v:       {unit: V,      min: 0,    max: 60,      kind: gauge,   en: Supply voltage,        ar: جهد التغذية}
+leak_detected:          {unit: "",     min: 0,    max: 1,       kind: state,   en: Leak,                  ar: التسرب, states: {0: {en: "None", ar: لا يوجد}, 1: {en: Leak, ar: تسرب}}}
+reverse_flow:           {unit: "",     min: 0,    max: 1,       kind: state,   en: Reverse flow,          ar: التدفق العكسي, states: {0: {en: "No", ar: لا}, 1: {en: "Yes", ar: نعم}}}
+readings_waiting:       {unit: "",     min: 0,    max: 1.0e+9,  kind: gauge,   en: Readings waiting to be sent, ar: قراءات بانتظار الإرسال}
+readings_dropped:       {unit: "",     min: 0,    max: 1.0e+12, kind: gauge,   en: Readings lost to a full buffer, ar: قراءات فُقدت لامتلاء الذاكرة}

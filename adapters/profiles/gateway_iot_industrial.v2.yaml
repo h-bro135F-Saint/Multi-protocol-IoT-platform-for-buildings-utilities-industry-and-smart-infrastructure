@@ -1,0 +1,12 @@
+# The site collector in collector/ reports in this form. A gateway from a manufacturer that cannot run it needs its
+# own profile version.
+model: gateway_iot_industrial
+version: 2
+protocol: mqtt
+decoder: json
+collector: true
+headline: [readings_waiting, gateway_uptime_h]
+fields:
+  - {path: uptime_s, scale: 0.000277777778, metric: gateway_uptime_h}
+  - {path: waiting,  metric: readings_waiting}
+  - {path: dropped,  metric: readings_dropped}

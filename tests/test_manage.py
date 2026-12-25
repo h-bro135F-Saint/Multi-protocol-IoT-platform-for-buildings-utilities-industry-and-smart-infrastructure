@@ -100,12 +100,12 @@ def test_impossible_measurements_are_refused(ctx, model, install):
 
 
 def test_wired_device_needs_a_real_gateway(ctx):
-    meter = {**NAMES, "site_id": ctx.site, "model_key": "energy_single_phase_din", "external_id": f"m-{uuid.uuid4()}",
-             "expected_interval_s": 60}
-    ctx("POST", "devices", 422, **meter)
+    controller = {**NAMES, "site_id": ctx.site, "model_key": "hvac_edge_controller_mai_2026",
+                  "external_id": f"m-{uuid.uuid4()}", "expected_interval_s": 60}
+    ctx("POST", "devices", 422, **controller)
     not_gateway = next(d for d in ctx("GET", "devices") if d["family_key"] != "gateway")["id"]
-    ctx("POST", "devices", 422, **meter, gateway_device_id=not_gateway)
-    made = ctx("POST", "devices", 201, **meter, gateway_device_id=ctx.gateway)["id"]
+    ctx("POST", "devices", 422, **controller, gateway_device_id=not_gateway)
+    made = ctx("POST", "devices", 201, **controller, gateway_device_id=ctx.gateway)["id"]
     ctx("PATCH", f"devices/{made}", 422, gateway_device_id=None)
     ctx("PATCH", f"devices/{ctx.gateway}", 422, gateway_device_id=ctx.gateway)
 

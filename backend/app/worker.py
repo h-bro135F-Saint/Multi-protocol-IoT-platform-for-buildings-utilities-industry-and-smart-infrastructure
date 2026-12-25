@@ -15,6 +15,7 @@ import paho.mqtt.client as mqtt
 import psycopg
 from psycopg_pool import PoolTimeout
 
+from app.collectors import Dispatcher
 from app.commands import close_overdue, dispatch_next
 from app.config import settings
 from app.db import make_pool
@@ -31,7 +32,7 @@ SETTLE_S = 20
 
 class Worker:
     def __init__(self):
-        self.pool = make_pool(settings().database_url, 3)
+        self.pool = make_pool(settings().database_url, 4)
         self.inbox: queue.Queue = queue.Queue()
         self.session = 0
         self.connected_at: float | None = None
@@ -119,10 +120,25 @@ class Worker:
                 log.exception("could not send commands")
             time.sleep(1)
 
+    def direct_collectors(self) -> None:
+        """Settings and test requests for site collectors. Without the broker they wait."""
+        dispatcher = Dispatcher(lambda topic, body, keep: self.client.publish(topic, body, qos=1, retain=keep))
+        while self.running:
+            if self.connected_at is not None:
+                try:
+                    with self.pool.connection(timeout=5) as conn:
+                        dispatcher.run(conn)
+                except (psycopg.OperationalError, PoolTimeout) as exc:
+                    log.warning("collectors wait, database unavailable: %s", type(exc).__name__)
+                except Exception:
+                    log.exception("could not direct the collectors")
+            time.sleep(1)
+
     def run(self) -> None:
         self.pool.open()
-        sender = threading.Thread(target=self.send_commands, daemon=True)
-        sender.start()
+        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.direct_collectors)]
+        for helper in helpers:
+            helper.start()
         self.client.connect_async(settings().mqtt_host, settings().mqtt_port, keepalive=60)
         self.client.loop_start()
         next_check = 0.0
@@ -138,7 +154,8 @@ class Worker:
                 self.handle(message)
         self.client.disconnect()
         self.client.loop_stop()
-        sender.join(timeout=8)
+        for helper in helpers:
+            helper.join(timeout=8)
         self.pool.close()
 
     def stop(self, *_):

@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     lorawan_region_config: str = "eu868"
     demo_history_hours: int = 0
 
+    # Site collectors connect here. The address must be reachable from the sites, and is written into the
+    # broker's certificate.
+    collector_host: str = "localhost"
+    collector_port: int = 8883
+    # Holds the authority that signs collector certificates. Empty means no collector can be connected.
+    ca_folder: str = ""
+
     # Readings older than this are stored as history but do not raise alarms.
     live_window_s: int = 900
     # Device clocks may run slightly ahead; anything further ahead is rejected.

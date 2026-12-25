@@ -20,6 +20,16 @@ def edge(protocol, device, event_id, when, edge_id="iot-gw-riyadh-01", **body):
         {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "rs485-1", **body}).encode()
 
 
+ACCESS = "00000000-0000-4000-8000-0000000000aa"  # the demo gateway's collector, set in conftest
+
+
+def collected(device, event_id, when, *blocks, access=ACCESS):
+    """blocks: (function, start, [registers])"""
+    return f"collector/{access}/data/{device}", json.dumps(
+        {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "Panel",
+         "blocks": [dict(zip(("function", "start", "registers"), b, strict=True)) for b in blocks]}).encode()
+
+
 def direct(device, event_id, when, **body):
     return f"devices/{device}/telemetry", json.dumps(
         {"event_id": event_id, "observed_at": when.isoformat(), **body}).encode()
@@ -45,12 +55,16 @@ LINK = {"signal_rssi_dbm": -91, "signal_snr_db": 6.5}
 
 # device -> (family, build(event_id, when), expected {(metric, channel): value})
 SAMPLES = {
-    "meter-main-01": ("energy", lambda i, t: edge(
+    "meter-main-01": ("energy", lambda i, t: collected(
         # 230.1 V, 26.001 A, -1.5 kW, PF -0.94, 60.01 Hz, 70000.25 kWh
-        "modbus", "meter-main-01", i, t, function=4, start=0,
-        registers=[2301, 0, 26001, 0xFFFF, 0xFA24, 0xFC54, 6001, 0x006A, 0xCFD9]),
+        "meter-main-01", i, t, (4, 0, [2301, 0, 26001, 0xFFFF, 0xFA24, 0xFC54, 6001, 0x006A, 0xCFD9])),
         {"voltage_v": 230.1, "current_a": 26.001, "active_power_kw": -1.5, "power_factor": -0.94,
          "frequency_hz": 60.01, "energy_import_kwh": 70000.25}),
+    "wmeter-tank-01": ("water", lambda i, t: collected(
+        # -2.5 m3/h is 0xC0200000 as a float, 70000.01 m3 is 0x042C1D8A litres, both low word first
+        "wmeter-tank-01", i, t, (3, 100, [0x0000, 0xC020, 0x1D8A, 0x042C, 0xFFCE, 1207]), (2, 10, [0, 1])),
+        {"flow_m3_h": -2.5, "water_volume_m3": 70000.01, "temperature_c": -5, "supply_voltage_v": 12.07,
+         "leak_detected": 0, "reverse_flow": 1}),
     TANK: ("water", lambda i, t: lorawan(TANK, 2, "06a457", i, t),  # 1700 mm, 87 %
            {"distance_m": 1.7, "battery_pct": 87, "level_m": 1.5, "level_pct": 50, "volume_m3": 30, **LINK}),
     "a84041000181c002": ("thermostat", lambda i, t: lorawan("a84041000181c002", 3, "ffce00e601", i, t),

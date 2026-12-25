@@ -11,6 +11,9 @@ x-backend-env: &backend-env
   DEMO_PASSWORD: ${DEMO_PASSWORD:-}
   CHIRPSTACK_URL: chirpstack:8080
   CHIRPSTACK_KEY_FILE: /keys/platform
+  CA_FOLDER: /ca
+  COLLECTOR_HOST: ${COLLECTOR_HOST:-mqtt}
+  COLLECTOR_PORT: "8883"
 
 services:
   db:
@@ -29,6 +32,14 @@ services:
       timeout: 3s
       retries: 40
 
+  # Makes the authority for site collectors once, and the broker's certificate.
+  certificates:
+    <<: *backend
+    restart: "no"
+    command: python -m app.certificates
+    environment: *backend-env
+    volumes: ["collector-ca:/ca", "broker-tls:/broker-tls"]
+
   mqtt:
     image: eclipse-mosquitto:2.1.4-alpine
     restart: unless-stopped
@@ -45,14 +56,19 @@ services:
         mosquitto_passwd -b -c $$f platform "$$PLATFORM"
         mosquitto_passwd -b $$f simulator "$$SIMULATOR"
         mosquitto_passwd -b $$f chirpstack "$$CHIRPSTACK"
+        mkdir -p /mosquitto/data/tls
+        cp /broker-tls/* /mosquitto/data/tls/
         chown -R mosquitto:mosquitto /mosquitto/data
         chmod 600 $$f
         exec mosquitto -c /mosquitto/config/mosquitto.conf
-    ports: ["127.0.0.1:1883:1883"]
+    ports: ["127.0.0.1:1883:1883", "${COLLECTOR_BIND:-127.0.0.1}:8883:8883"]
     volumes:
       - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./infrastructure/mosquitto/acl:/mosquitto/config/acl:ro
       - mqtt:/mosquitto/data
+      - broker-tls:/broker-tls:ro
+    depends_on:
+      certificates: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "nc", "-z", "127.0.0.1", "1883"]
       interval: 3s
@@ -123,13 +139,13 @@ services:
     depends_on:
       chirpstack: {condition: service_healthy}
 
-  # Registers the demo customers' LoRaWAN devices with ChirpStack.
+  # Registers the demo customers' LoRaWAN devices with ChirpStack and gives the simulated site its connection file.
   provision:
     <<: *backend
     restart: "no"
     command: python -m app.provision
     environment: *backend-env
-    volumes: ["chirpstack-keys:/keys:ro"]
+    volumes: ["chirpstack-keys:/keys:ro", "collector-ca:/ca:ro", "demo-collector:/demo-collector"]
     depends_on:
       chirpstack-access: {condition: service_completed_successfully}
 
@@ -138,7 +154,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment: *backend-env
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["chirpstack-keys:/keys:ro"]
+    volumes: ["chirpstack-keys:/keys:ro", "collector-ca:/ca:ro"]
     depends_on:
       provision: {condition: service_completed_successfully}
     healthcheck:
@@ -169,12 +185,24 @@ services:
   simulator:
     <<: *backend
     command: python -m simulator.run
+    networks:
+      default:
+      site: {aliases: [site-meters]}  # the meters are reachable only from the site
     environment:
       MQTT_HOST: mqtt
       MQTT_USERNAME: simulator
       MQTT_PASSWORD: ${MQTT_SIMULATOR_PASSWORD}
     depends_on:
       worker: {condition: service_healthy}
+
+  # The collector as it runs at a customer's site: it has only its own file, and reaches the broker over TLS.
+  collector:
+    build: collector
+    restart: unless-stopped
+    volumes: ["demo-collector:/access:ro", "collector-data:/data"]
+    networks: [site, default]
+    depends_on:
+      provision: {condition: service_completed_successfully}
 
   web:
     build:
@@ -185,4 +213,5 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
-volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}}
+networks: {site: {}}
+volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}, collector-ca: {}, broker-tls: {}, demo-collector: {}, collector-data: {}}

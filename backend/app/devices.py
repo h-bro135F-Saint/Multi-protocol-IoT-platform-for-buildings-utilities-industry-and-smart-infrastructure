@@ -32,7 +32,9 @@ SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gatew
                     'unit', l.unit, 'quality', l.quality, 'observed_at', l.observed_at)
                     ORDER BY l.channel, l.metric)
                  FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest,
-       to_jsonb(k) - 'device_id' AS link
+       to_jsonb(k) - 'device_id' AS link,
+       to_jsonb(mb) - 'device_id' - 'tenant_id' || jsonb_build_object('connection', mc.name) AS modbus,
+       coalesce((p.definition->>'collector')::boolean, false) AS collects
 FROM devices d
 JOIN device_models m ON m.key = d.model_key
 JOIN device_families f ON f.key = m.family_key
@@ -40,6 +42,8 @@ JOIN device_profiles p ON p.model_key = d.model_key AND p.version = d.profile_ve
 JOIN sites s ON s.id = d.site_id
 LEFT JOIN assets a ON a.id = d.asset_id
 LEFT JOIN lorawan_links k ON k.device_id = d.id
+LEFT JOIN modbus_devices mb ON mb.device_id = d.id
+LEFT JOIN modbus_connections mc ON mc.id = mb.connection_id
 WHERE d.tenant_id = %(tenant)s"""
 
 
@@ -49,6 +53,11 @@ class AssetIn(BaseModel):
     asset_type: str = Field(min_length=1, max_length=50)
     name_en: str = Field(min_length=1, max_length=200)
     name_ar: str = Field(min_length=1, max_length=200)
+
+
+class ModbusAddress(BaseModel):
+    connection_id: UUID
+    unit_id: int = Field(ge=1, le=255)
 
 
 class DeviceIn(BaseModel):
@@ -63,6 +72,7 @@ class DeviceIn(BaseModel):
     expected_interval_s: int = Field(ge=1, le=7 * 86400)
     join_eui: str = Field("0" * 16, pattern=r"^[0-9A-Fa-f]{16}$")
     app_key: str | None = Field(None, pattern=r"^[0-9A-Fa-f]{32}$")
+    modbus: ModbusAddress | None = None
 
 
 class JoinKey(BaseModel):
@@ -77,12 +87,14 @@ class DevicePatch(BaseModel):
     name_ar: str | None = Field(None, min_length=1, max_length=200)
     install: dict[str, float] | None = None
     expected_interval_s: int | None = Field(None, ge=1, le=7 * 86400)
+    modbus: ModbusAddress | None = None
 
 
-def owned(db, table: str, row_id: Any, tenant_id: str) -> dict:
+def owned(db, table: str, row_id: Any, tenant_id: str, lock: bool = False) -> dict:
     """Fetches a row only if this tenant owns it. Another tenant's id looks exactly like a missing one."""
-    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules"}
-    row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s", [row_id, tenant_id]).fetchone()
+    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "modbus_connections", "device_checks"}
+    row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s{' FOR UPDATE' * lock}",
+                     [row_id, tenant_id]).fetchone()
     if not row:
         raise HTTPException(404, "Not found")
     return row
@@ -175,8 +187,18 @@ def _check_gateway(db, gateway_id, protocol: str, tenant_id: str) -> None:
         family = db.execute("SELECT family_key FROM device_models WHERE key = %s", [gateway["model_key"]]).fetchone()
         if family["family_key"] != "gateway":
             raise HTTPException(422, "Choose a gateway")
-    elif protocol in ("modbus", "bacnet"):
-        raise HTTPException(422, "A Modbus or BACnet device needs the gateway it is wired to")
+    elif protocol == "bacnet":
+        raise HTTPException(422, "A BACnet device needs the gateway it is wired to")
+
+
+def _modbus_gateway(db, address: dict | None, tenant_id: str) -> UUID:
+    """A Modbus device is reached through one of a gateway's connections, which decides the gateway."""
+    if not address:
+        raise HTTPException(422, "A Modbus device needs a connection and its unit number")
+    connection = owned(db, "modbus_connections", address["connection_id"], tenant_id)
+    if connection["transport"] != "tcp" and address["unit_id"] > 247:
+        raise HTTPException(422, "Unit numbers on a serial line go up to 247")
+    return connection["gateway_device_id"]
 
 
 def _check_install(definition: dict, install: dict) -> None:
@@ -193,9 +215,13 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
     if not profile:
         raise HTTPException(422, "This model has no profile yet, so its data cannot be read")
     definition = profile["definition"]
-    _check_gateway(db, body.gateway_device_id, definition["protocol"], session.tenant_id)
-    _check_install(definition, body.install)
     values = body.model_dump()
+    if definition["protocol"] == "modbus":
+        values["gateway_device_id"] = _modbus_gateway(db, values["modbus"], session.tenant_id)
+    elif body.modbus:
+        raise HTTPException(422, "This is not a Modbus device")
+    _check_gateway(db, values["gateway_device_id"], definition["protocol"], session.tenant_id)
+    _check_install(definition, body.install)
     if definition["protocol"] == "lorawan":
         values["external_id"] = body.external_id.lower()
         if not re.fullmatch(r"[0-9a-f]{16}", values["external_id"]):
@@ -206,12 +232,18 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
         with db.transaction():
             row = insert_device(db, session.tenant_id, values, profile)
     except UniqueViolation as exc:
-        raise HTTPException(409, "This device identifier is already registered") from exc
+        raise _taken(exc) from exc
     audit(db, session.tenant_id, session.user_id, "device.create", row["id"], {"external_id": values["external_id"]})
     if definition["protocol"] == "lorawan":
         with _network_errors():
             register(session.tenant_id, values, definition)
     return device(row["id"], session, db)
+
+
+def _taken(exc: UniqueViolation) -> HTTPException:
+    if exc.diag.table_name == "modbus_devices":
+        return HTTPException(409, "Another device already uses this unit number on this connection")
+    return HTTPException(409, "This device identifier is already registered")
 
 
 def uses_join(definition: dict) -> bool:
@@ -259,6 +291,9 @@ def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
     for p in profile["definition"].get("points", []):
         db.execute("INSERT INTO device_points (device_id, ref, metric, channel, scale) VALUES (%s,%s,%s,%s,%s)",
                    [row["id"], p["ref"], p["metric"], p.get("channel", ""), p.get("scale", 1)])
+    if d.get("modbus"):
+        db.execute("INSERT INTO modbus_devices (device_id, tenant_id, connection_id, unit_id) VALUES (%s,%s,%s,%s)",
+                   [row["id"], tenant_id, d["modbus"]["connection_id"], d["modbus"]["unit_id"]])
     return row
 
 
@@ -269,8 +304,20 @@ def update_device(device_id: UUID, body: DevicePatch, session: Manager, db: Db):
     if any(value is None for key, value in changes.items() if key not in ("asset_id", "gateway_device_id")):
         raise HTTPException(422, "This cannot be left empty")
     _check_asset(db, changes.get("asset_id"), existing["site_id"], session.tenant_id)
-    new = {**existing, **changes}
     definition = profiles()[(existing["model_key"], existing["profile_version"])]
+    if definition["protocol"] == "modbus":
+        changes.pop("gateway_device_id", None)
+    if "modbus" in changes:
+        if definition["protocol"] != "modbus":
+            raise HTTPException(422, "This is not a Modbus device")
+        changes["gateway_device_id"] = _modbus_gateway(db, changes["modbus"], session.tenant_id)
+        try:
+            with db.transaction():
+                db.execute("UPDATE modbus_devices SET connection_id = %s, unit_id = %s WHERE device_id = %s",
+                           [changes["modbus"]["connection_id"], changes["modbus"]["unit_id"], device_id])
+        except UniqueViolation as exc:
+            raise _taken(exc) from exc
+    new = {**existing, **changes}
     if "gateway_device_id" in changes:
         if changes["gateway_device_id"] == device_id:
             raise HTTPException(422, "A device cannot be its own gateway")

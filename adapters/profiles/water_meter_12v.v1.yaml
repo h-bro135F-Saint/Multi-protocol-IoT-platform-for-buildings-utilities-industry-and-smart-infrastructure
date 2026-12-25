@@ -1,0 +1,20 @@
+# SIMULATED PROFILE. The register layout below was invented for the simulator.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+# The public pages disagree on whether this meter speaks Modbus at all; see the master plan, section 3.
+model: water_meter_12v
+version: 1
+protocol: modbus
+decoder: registers
+# Two separate blocks, floating point, low word first: deliberately unlike the energy meter.
+word_order: low_first
+reads:
+  - {function: 3, start: 100, count: 6}
+  - {function: 2, start: 10, count: 2}
+headline: [flow_m3_h, water_volume_m3]
+fields:
+  - {address: 100, type: f32, metric: flow_m3_h}
+  - {address: 102, type: u32, scale: 0.001, metric: water_volume_m3}
+  - {address: 104, type: i16, scale: 0.1, metric: temperature_c}
+  - {address: 105, type: u16, scale: 0.01, metric: supply_voltage_v}
+  - {function: 2, address: 10, type: bit, metric: leak_detected}
+  - {function: 2, address: 11, type: bit, metric: reverse_flow}

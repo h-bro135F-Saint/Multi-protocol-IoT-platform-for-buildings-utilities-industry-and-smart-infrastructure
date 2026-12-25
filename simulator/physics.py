@@ -35,6 +35,11 @@ def measure(model: str, install: dict, ts: float, cycle: float | None) -> dict:
             return {"voltage_v": volts, "current_a": kw * 1000 / volts / pf, "active_power_kw": kw,
                     "power_factor": pf, "frequency_hz": 60 + gauss(0, 0.02),
                     "energy_import_kwh": (6 * n - 3 / w * math.cos(w * n)) / 3600 + 100}
+        case "water_meter_12v":
+            w = 2 * math.pi / 3600
+            return {"flow_m3_h": 1.2 + math.sin(w * n), "temperature_c": 26 + gauss(0, 0.1),
+                    "water_volume_m3": (1.2 * n - math.cos(w * n) / w) / 3600 + 50,
+                    "supply_voltage_v": 12.1 + gauss(0, 0.03), "leak_detected": 0, "reverse_flow": 0}
         case "water_level_lorawan":
             level = tank_percent(ts, cycle) / 100 * install["full_level_m"]
             return {"distance_m": install["sensor_height_m"] - level + gauss(0, 0.002), "battery_pct": 87}
@@ -58,9 +63,7 @@ def measure(model: str, install: dict, ts: float, cycle: float | None) -> dict:
         case "gateway_lorawan_outdoor":  # history only; live, the simulated gateway counts its real traffic
             return {"gateway_rx_good": max(0, round(gauss(6, 1))), "gateway_rx_damaged": 0, "gateway_tx_sent": 0}
         case "gateway_iot_industrial":
-            return {"gateway_uptime_h": n / 3600, "gateway_rx_packets": int(n // 4),
-                    "gateway_tx_packets": int(n // 61),
-                    "gateway_backhaul_latency_ms": max(5, round(gauss(38, 8)))}
+            return {"gateway_uptime_h": n / 3600, "readings_waiting": 0, "readings_dropped": 0}
         case "streetlight_double_pole":
             on = hour >= 17.75 or hour < 5.75
             dim = 0 if not on else 100 if hour >= 17.75 else 60

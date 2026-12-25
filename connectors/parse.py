@@ -4,8 +4,10 @@ Topics
   application/{app}/device/{devEui}/event/up   LoRaWAN uplink, in the shape ChirpStack v4 publishes
   application/{app}/device/{devEui}/event/...  joins, link status, problems and command results from ChirpStack
   {region}/gateway/{gatewayId}/event/stats     LoRaWAN gateway report, as ChirpStack's gateway bridge sends it
-  edge/{edgeId}/modbus/{deviceId}              register snapshot from a site edge collector
-  edge/{edgeId}/bacnet/{deviceId}              object values from a site edge collector
+  collector/{accessId}/data/{deviceId}         registers read by a site collector (collector/)
+  collector/{accessId}/status                  the collector's own health and that of its devices
+  collector/{accessId}/check                   result of a commissioning test
+  edge/{edgeId}/bacnet/{deviceId}              object values from a site gateway
   devices/{deviceId}/telemetry                 device or gateway that speaks MQTT itself
 """
 
@@ -21,7 +23,8 @@ from google.protobuf.message import DecodeError as ProtobufError
 
 from adapters.common.envelope import DecodeError, NativeMessage
 
-SUBSCRIPTIONS = ["application/+/device/+/event/+", "+/gateway/+/event/stats", "edge/+/modbus/+", "edge/+/bacnet/+", "devices/+/telemetry"]
+SUBSCRIPTIONS = ["application/+/device/+/event/+", "+/gateway/+/event/stats", "collector/+/data/+", "collector/+/status",
+                 "collector/+/check", "edge/+/bacnet/+", "devices/+/telemetry"]
 MAX_PAYLOAD = 64 * 1024
 
 
@@ -35,6 +38,13 @@ class LinkEvent:
     body: dict
 
 
+@dataclass(frozen=True)
+class CheckResult:
+    """Answer of a site collector to a commissioning test."""
+
+    body: dict
+
+
 def device_in_topic(topic: str) -> tuple[str, str | None] | None:
     """(device id, edge collector id) named by a topic, for messages whose content cannot be read."""
     match topic.split("/"):
@@ -42,7 +52,7 @@ def device_in_topic(topic: str) -> tuple[str, str | None] | None:
             return device_id, None
         case [_, "gateway", gateway_id, "event", "stats"]:
             return gateway_id, None
-        case ["edge", edge_id, "modbus" | "bacnet", device_id]:
+        case ["edge", edge_id, "bacnet", device_id] | ["collector", edge_id, "data", device_id]:
             return device_id, edge_id
     return None
 
@@ -51,7 +61,7 @@ def _reject_constant(name: str):
     raise ValueError(f"{name} is not valid JSON")
 
 
-def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent:
+def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent | CheckResult:
     if len(payload) > MAX_PAYLOAD:
         raise DecodeError("payload too large")
     match topic.split("/"):
@@ -71,7 +81,14 @@ def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent:
                 _same_device(dev_eui, body)
                 at = datetime.fromisoformat(body["time"])
                 return LinkEvent(dev_eui, kind, at if at.tzinfo else at.replace(tzinfo=UTC), body)
-            case ["edge", edge_id, ("modbus" | "bacnet") as protocol, device_id]:
+            case ["collector", _, "status"]:
+                # The sender is known by its access, so the gateway's identifier is filled in later.
+                return NativeMessage(protocol="mqtt", external_id="", event_id=f"status:{body['observed_at']}",
+                                     observed_at=body["observed_at"], payload=body)
+            case ["collector", _, "check"]:
+                return CheckResult(body)
+            case ["edge" | "collector" as kind, edge_id, _, device_id]:
+                protocol = "bacnet" if kind == "edge" else "modbus"
                 return NativeMessage(protocol=protocol, external_id=device_id, event_id=body["event_id"],
                                      observed_at=body["observed_at"], payload=body, gateway_id=edge_id,
                                      source={"gateway_id": edge_id, "endpoint": str(body.get("endpoint", ""))})

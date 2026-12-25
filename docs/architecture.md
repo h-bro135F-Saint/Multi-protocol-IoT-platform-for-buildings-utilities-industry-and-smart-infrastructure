@@ -1,7 +1,9 @@
-# Architecture, as built up to phase 3
+# Architecture, as built up to phase 4
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
+
+Modbus:   meter <── collector at the site (keeps readings on disk) ── MQTT over TLS, own certificate ──> mosquitto
 
 other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
                                      │  connectors: protocol -> native message
@@ -11,6 +13,7 @@ other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + Timesc
 
 The worker is the only writer of telemetry. The API registers LoRaWAN devices with ChirpStack and records commands; the
 worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
+The worker also sends each site collector its settings. Modbus is read only. See [site collector](edge-collector.md).
 
 ## The path of a message
 
@@ -45,8 +48,8 @@ Every query in the API filters by the customer in the signed session. Composite 
 itself refuse a row that links two customers. `tests/test_api.py` tries to read and change another customer's data
 through each API group, and checks that every route needs a session.
 
-Still to do before real customers: PostgreSQL row-level security as a second layer, as the plan says; TLS on MQTT
-and HTTP; a separate login per device on the broker; limits on login attempts; password change and MFA.
+Still to do before real customers: PostgreSQL row-level security as a second layer, as the plan says; TLS on HTTP and
+on the broker port that direct MQTT devices use (phase 6); a separate login for each of those devices; limits on login attempts; password change and MFA.
 
 ## Choices that differ from the plan
 
@@ -55,7 +58,9 @@ and HTTP; a separate login per device on the broker; limits on login attempts; p
   ChirpStack.
 - **ChirpStack keeps its tables in the same PostgreSQL server**, in its own database with its own login. A larger
   installation should separate them.
-- **Modbus and BACnet arrive over MQTT** as an edge collector would forward them. The collector itself is phase 4.
+- **BACnet arrives over MQTT**, simulated. The collector learns to read BACnet itself in phase 5.
+- **The platform signs its own certificates** for site collectors. They have no revocation list: a replaced collector
+  can still connect until its certificate expires, but nothing it sends is accepted.
 
 ## Restart tests
 
@@ -76,3 +81,13 @@ LoRaWAN, with the whole simulated fleet sending every 10 seconds:
 | Worker, 25 s | No reading missing |
 | Broker restarted | No reading missing. The next command was confirmed |
 | Gateway and all devices, 80 s | Commands with a 60 s limit expired. The devices joined again, and the next command was confirmed |
+
+The site collector, with two simulated meters read every 10 seconds:
+
+| Stopped during the run | Result |
+|---|---|
+| Internet cut for 100 s, and the collector killed during it | No reading missing |
+| Broker killed, 20 s | No reading missing |
+| Worker killed, 30 s | No reading missing |
+| Connection file replaced, new one installed 85 s later | No reading missing |
+| Meters switched off | No readings, as expected. They returned within 30 s of the meters |

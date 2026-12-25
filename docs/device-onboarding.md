@@ -3,7 +3,8 @@
 ## A new unit of a model that already has a profile
 
 Open Devices and choose Add device, as an admin or manager. (`POST /api/v1/devices` does the same.) It appears on
-the dashboard at once. Modbus and BACnet devices need their gateway registered first. LoRaWAN
+the dashboard at once. Modbus devices need a
+connection on a gateway first; see [site collector](edge-collector.md). BACnet devices need their gateway registered. LoRaWAN
 sensors need the AppKey printed on the device or its box; see [LoRaWAN](lorawan.md). Tanks and bins need their
 measurements, or no percentage is shown:
 
@@ -23,8 +24,9 @@ A device can be deleted only until it sends its first message. After that its hi
    Add only commands the manufacturer documents and that have been tried on the device.
 6. Run `uv run pytest`, then `docker compose up -d --build`.
 
-Register values are read high word first. A model that uses another word order needs that option added to
-`adapters/registry.py`.
+Registers may be read in several blocks, with functions 1 to 4. Field types are `bit`, `u16`, `i16`, `u32`, `i32`, `f32`,
+`u64` and `i64`. Set `word_order: low_first` when the manufacturer sends the low word first. Datasheets often number registers from
+1 or from 40001; the profile uses the address on the wire, which starts at 0.
 
 ## A changed register map or payload
 

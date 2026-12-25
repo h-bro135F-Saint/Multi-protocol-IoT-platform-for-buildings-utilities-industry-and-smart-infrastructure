@@ -3,6 +3,11 @@
 import hashlib
 
 EDGE = "iot-gw-riyadh-01"
+# How the plant room gateway's collector reaches the simulated meters.
+CONNECTIONS = [
+    dict(name="Panel room network", transport="tcp", host="site-meters", port=5020),
+    dict(name="Plant room RS-485 converter", transport="rtu_tcp", host="site-meters", port=5021),
+]
 GATEWAY = "0016c001ff10a001"
 FARM_GATEWAY = "0016c001ff10d001"
 JOIN_EUI = "a840410000000101"
@@ -21,7 +26,10 @@ FLEET = [
     dict(external_id="conv-riyadh-01", model_key="converter_bacnet_to_mqtt", asset="chiller", via=None,
          name_en="Chiller BACnet converter", name_ar="محول BACnet للمبرد", install={}),
     dict(external_id="meter-main-01", model_key="energy_single_phase_din", asset="panel", via=EDGE,
-         name_en="Main panel meter", name_ar="عداد اللوحة الرئيسية", install={}),
+         name_en="Main panel meter", name_ar="عداد اللوحة الرئيسية", install={}, modbus=("Panel room network", 1)),
+    dict(external_id="wmeter-tank-01", model_key="water_meter_12v", asset="tank", via=EDGE,
+         name_en="Tank supply water meter", name_ar="عداد مياه تغذية الخزان", install={},
+         modbus=("Plant room RS-485 converter", 7)),
     dict(external_id="a84041000181c001", model_key="water_level_lorawan", asset="tank", via=GATEWAY,
          name_en="Tank level sensor", name_ar="حساس مستوى الخزان",
          install={"sensor_height_m": 3.2, "full_level_m": 3.0, "capacity_m3": 60}),
@@ -45,6 +53,9 @@ SPARE = [
          install={"empty_distance_m": 1.2, "full_distance_m": 0.2}),
     dict(external_id="a84041000181c103", model_key="iaq_8in1_indoor", install={}),
 ]
+# Wired up but not registered: its connection and unit number are in the README.
+SPARE_MODBUS = [dict(external_id="meter-chiller-01", model_key="energy_single_phase_din", install={},
+                     modbus=("Plant room RS-485 converter", 12))]
 # A second customer with its own gateway, so tenant separation can be seen and tested.
 OTHER_FLEET = [
     dict(external_id=FARM_GATEWAY, model_key="gateway_lorawan_outdoor", asset="roof", via=None,

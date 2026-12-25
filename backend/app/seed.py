@@ -10,11 +10,12 @@ from psycopg.types.json import Jsonb
 from adapters.registry import profiles
 from app.auth import hasher
 from app.catalogue import FAMILIES
+from app.collectors import ConnectionIn, insert_connection, open_access
 from app.config import settings
 from app.devices import insert_device
 from app.ingest import ingest
 from simulator.encode import as_bytes, message, profile_of
-from simulator.fleet import EDGE, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET
+from simulator.fleet import CONNECTIONS, EDGE, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET
 from simulator.physics import measure
 
 ASSETS = {
@@ -62,7 +63,7 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
                      [slug, en, ar]).fetchone()["id"]
     sid = db.execute("INSERT INTO sites (tenant_id, name_en, name_ar) VALUES (%s,%s,%s) RETURNING id",
                      [tid, site_en, site_ar]).fetchone()["id"]
-    assets, devices = {}, {}
+    assets, devices, lines = {}, {}, {}
     for d in fleet:
         if d["asset"] not in assets:
             kind, a_en, a_ar = ASSETS[d["asset"]]
@@ -71,9 +72,14 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
                 "RETURNING id", [tid, sid, kind, a_en, a_ar]).fetchone()["id"]
         definition = profile_of(d["model_key"])
         row = insert_device(db, tid, {**d, "site_id": sid, "asset_id": assets[d["asset"]], "expected_interval_s": 10,
-                                      "gateway_device_id": devices.get(d["via"])},
+                                      "gateway_device_id": devices.get(d["via"]),
+                                      "modbus": d.get("modbus") and {"connection_id": lines[d["modbus"][0]],
+                                                                     "unit_id": d["modbus"][1]}},
                             {"version": definition["version"], "definition": definition})
         devices[d["external_id"]] = row["id"]
+        if definition.get("collector"):
+            open_access(db, tid, row["id"])
+            lines = {c["name"]: insert_connection(db, tid, row["id"], ConnectionIn(**c))["id"] for c in CONNECTIONS}
         # Remote control starts off for every device a person adds. The simulated ones can harm nothing.
         db.execute("UPDATE devices SET control_enabled = %s WHERE id = %s", ["commands" in definition, row["id"]])
     # The plan's example waits five minutes; the demo waits one so the alarm is seen sooner.
@@ -95,11 +101,12 @@ def history(db, fleet, gateway: str) -> None:
     """Past readings for the charts, through the normal ingestion path. Live data then comes over the broker."""
     if not settings().demo_history_hours:
         return
+    access = db.execute("SELECT id FROM collector_access WHERE revoked_at IS NULL LIMIT 1").fetchone()["id"]
     now = int(time.time())
     for when in range(now - settings().demo_history_hours * 3600, now + 1, 300):
         for d in fleet:
             topic, body = message(d, measure(d["model_key"], d["install"], when, None),
-                                  datetime.fromtimestamp(when, UTC), EDGE, gateway)
+                                  datetime.fromtimestamp(when, UTC), EDGE, gateway, str(access))
             ingest(db, topic, as_bytes(body))
 
 

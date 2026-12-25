@@ -5,6 +5,7 @@ register map or payload is a new version file; old versions stay so history is n
 """
 
 import math
+import struct
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -14,7 +15,7 @@ import yaml
 from adapters.common.envelope import DecodeError, Metric, NativeMessage
 
 ROOT = Path(__file__).parent
-WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4}
+WIDTH = {"bit": 2, "u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4, "f32": 4, "u64": 8, "i64": 8}
 
 
 @dataclass(frozen=True)
@@ -68,18 +69,14 @@ def _number(raw, where: str) -> float:
     return float(raw)
 
 
-def _read_int(data: bytes, offset: int, kind: str) -> int:
+def _read_value(data: bytes, offset: int, kind: str) -> int | float:
+    if kind == "f32":
+        return struct.unpack_from(">f", data, offset)[0]
     return int.from_bytes(data[offset:offset + WIDTH[kind]], "big", signed=kind[0] == "i")
 
 
-def _decode_fields(profile: dict, data: bytes, position: str, step: int) -> list[Metric]:
-    out = []
-    for f in profile["fields"]:
-        raw = _read_int(data, (f[position] - profile.get("start", 0)) * step, f["type"])
-        if raw == f.get("missing"):
-            continue
-        out.append(_metric(f["metric"], raw * f.get("scale", 1), f.get("channel", "")))
-    return out
+def _field(f: dict, raw: float) -> list[Metric]:
+    return [] if raw == f.get("missing") else [_metric(f["metric"], raw * f.get("scale", 1), f.get("channel", ""))]
 
 
 def _decode_bytes(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
@@ -91,19 +88,39 @@ def _decode_bytes(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metr
         raise DecodeError("payload is not valid bytes") from exc
     if len(data) != profile["length"]:
         raise DecodeError(f"expected {profile['length']} bytes, got {len(data)}")
-    return _decode_fields(profile, data, "offset", 1)
+    return [m for f in profile["fields"] for m in _field(f, _read_value(data, f["offset"], f["type"]))]
 
 
 def _decode_registers(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
-    regs = payload.get("registers")
-    if payload.get("function") != profile["unit_function"] or payload.get("start") != profile["start"]:
-        raise DecodeError("register block does not match the profile")
-    if not isinstance(regs, list) or len(regs) != profile["count"]:
-        raise DecodeError(f"expected {profile['count']} registers")
-    if not all(type(r) is int and 0 <= r <= 0xFFFF for r in regs):
-        raise DecodeError("register value outside 0..65535")
-    # Big-endian words, high word first.
-    return _decode_fields(profile, b"".join(r.to_bytes(2, "big") for r in regs), "address", 2)
+    blocks = payload.get("blocks", [payload])
+    expected = register_reads(profile)
+    if not isinstance(blocks, list) or len(blocks) != len(expected):
+        raise DecodeError("register blocks do not match the profile")
+    values: dict[tuple[int, int], int] = {}
+    for block, want in zip(blocks, expected, strict=True):
+        regs = block.get("registers") if isinstance(block, dict) else None
+        if not isinstance(regs, list) or block.get("function") != want["function"] or block.get("start") != want["start"]:
+            raise DecodeError("register blocks do not match the profile")
+        if len(regs) != want["count"]:
+            raise DecodeError(f"expected {want['count']} registers")
+        if not all(type(r) is int and 0 <= r <= 0xFFFF for r in regs):
+            raise DecodeError("register value outside 0..65535")
+        values |= {(want["function"], want["start"] + i): r for i, r in enumerate(regs)}
+    out = []
+    for f in profile["fields"]:
+        function = f.get("function", expected[0]["function"])
+        words = [values[function, f["address"] + i] for i in range(WIDTH[f["type"]] // 2)]
+        # Within a register the high byte always comes first. Which register comes first differs between makers.
+        if f.get("word_order", profile.get("word_order", "high_first")) == "low_first":
+            words.reverse()
+        out += _field(f, _read_value(b"".join(w.to_bytes(2, "big") for w in words), 0, f["type"]))
+    return out
+
+
+def register_reads(profile: dict) -> list[dict]:
+    """The register blocks to ask a Modbus device for."""
+    return profile.get("reads") or [
+        {"function": profile["unit_function"], "start": profile["start"], "count": profile["count"]}]
 
 
 def _decode_points(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:

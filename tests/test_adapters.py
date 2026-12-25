@@ -4,12 +4,20 @@ import pytest
 from app.catalogue import FAMILIES
 
 from adapters.common.envelope import DecodeError
-from adapters.registry import DeviceContext, capabilities, decode, metric_dictionary, profiles
+from adapters.registry import (
+    WIDTH,
+    DeviceContext,
+    capabilities,
+    decode,
+    metric_dictionary,
+    profiles,
+    register_reads,
+)
 from connectors.parse import parse
 from simulator.encode import as_bytes, message, profile_of
 from simulator.fleet import EDGE, FLEET, GATEWAY
 from simulator.physics import measure
-from tests.samples import SAMPLES, TANK, edge, lorawan
+from tests.samples import ACCESS, SAMPLES, TANK, collected, edge, lorawan
 
 BY_ID = {d["external_id"]: d for d in FLEET}
 
@@ -35,7 +43,7 @@ def test_simulated_device_keeps_the_contract(device, at):
     """Everything a device sends is a known metric, with the dictionary's unit, that its profile declares."""
     d = BY_ID[device]
     when = at(0)
-    topic, body = message(d, measure(d["model_key"], d["install"], when.timestamp(), 100), when, EDGE, GATEWAY)
+    topic, body = message(d, measure(d["model_key"], d["install"], when.timestamp(), 100), when, EDGE, GATEWAY, ACCESS)
     profile, metrics = run(device, (topic, as_bytes(body)))
     assert {m.name for m in metrics} == capabilities(profile)
     assert all(m.unit == metric_dictionary()[m.name]["unit"] and m.quality == "good" for m in metrics)
@@ -96,4 +104,23 @@ def test_bad_tank_message_is_refused(build, at):
 @pytest.mark.parametrize("registers", [[1] * 8, [1] * 10, [70000] + [1] * 8, ["1"] * 9, None])
 def test_bad_registers_are_refused(registers, at):
     with pytest.raises(DecodeError):
-        run("meter-main-01", edge("modbus", "meter-main-01", "e", at(0), function=4, start=0, registers=registers))
+        run("meter-main-01", collected("meter-main-01", "e", at(0), (4, 0, registers)))
+
+
+@pytest.mark.parametrize("blocks", [[], [(4, 1, [1] * 9)], [(3, 0, [1] * 9)], [(4, 0, [1] * 9), (4, 0, [1] * 9)]])
+def test_blocks_that_were_not_asked_for_are_refused(blocks, at):
+    with pytest.raises(DecodeError):
+        run("meter-main-01", collected("meter-main-01", "e", at(0), *blocks))
+
+
+def test_every_register_map_can_be_read_in_one_go():
+    """Modbus allows 125 registers a question, and every field must lie inside a block that is asked for."""
+    for (model, version), profile in profiles().items():
+        if profile["decoder"] != "registers":
+            continue
+        reads = register_reads(profile)
+        asked = {(r["function"], r["start"] + i) for r in reads for i in range(r["count"])}
+        assert all(r["function"] in (1, 2, 3, 4) and 1 <= r["count"] <= 125 for r in reads), model
+        for f in profile["fields"]:
+            words = range(f["address"], f["address"] + WIDTH[f["type"]] // 2)
+            assert {(f.get("function", reads[0]["function"]), w) for w in words} <= asked, (model, version, f)

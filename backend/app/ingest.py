@@ -8,12 +8,12 @@ from psycopg import Connection
 
 from adapters.common.envelope import DecodeError, NativeMessage, TelemetryEnvelope
 from adapters.registry import DeviceContext, decode, profiles
-from app import lorawan
+from app import collectors, lorawan
 from app.commands import note_report
 from app.config import settings
 from app.db import notify
 from app.engine import evaluate_readings
-from connectors.parse import LinkEvent, device_in_topic, parse
+from connectors.parse import CheckResult, LinkEvent, device_in_topic, parse
 
 Outcome = Literal["accepted", "duplicate", "rejected", "quarantined"]
 
@@ -51,11 +51,13 @@ def _version(device: dict) -> str:
     return f"{device['model_key']}-v{device['profile_version']}"
 
 
-def _unreadable(conn: Connection, topic: str, payload: bytes, reason: str, now: datetime) -> Outcome:
+def _unreadable(conn: Connection, topic: str, payload: bytes, reason: str, now: datetime,
+                access: dict | None) -> Outcome:
     """Shows a damaged message in its device's history when the topic says whose it is."""
     named = device_in_topic(topic)
     device = _find_device(conn, named[0]) if named and "\x00" not in topic else None
-    if not device or (named[1] and named[1] != device["gateway_external_id"]):
+    via = access["external_id"] if access else named and named[1]
+    if not device or (via and via != device["gateway_external_id"]):
         return quarantine(conn, topic, payload, reason)
     event_id = "unreadable:" + hashlib.sha256(payload).hexdigest()
     raw = _record(conn, device, topic, payload, event_id, now, now, reason)
@@ -66,10 +68,26 @@ def _unreadable(conn: Connection, topic: str, payload: bytes, reason: str, now: 
 def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = None) -> Outcome:
     """Runs inside the caller's transaction, so a message is stored completely or not at all."""
     now = now or datetime.now(UTC)
+    access = None
+    if topic.startswith("collector/"):
+        # The broker lets a collector use only the topics named after its own certificate.
+        access = collectors.access_of(conn, topic.split("/")[1])
+        if not access:
+            return quarantine(conn, topic, payload, "this collector's access is unknown or was replaced")
     try:
         native = parse(topic, payload)
     except DecodeError as exc:
-        return _unreadable(conn, topic, payload, str(exc), now)
+        return _unreadable(conn, topic, payload, str(exc), now, access)
+
+    if isinstance(native, CheckResult):
+        collectors.note_check(conn, access, native.body)
+        return "accepted"
+    if access:
+        if topic.endswith("/status"):
+            collectors.note_status(conn, access, native.observed_at, native.payload)
+            native = native.model_copy(update={"external_id": access["external_id"]})
+        else:
+            native = native.model_copy(update={"gateway_id": access["external_id"]})
 
     if isinstance(native, LinkEvent):
         if lorawan.handle(conn, native):

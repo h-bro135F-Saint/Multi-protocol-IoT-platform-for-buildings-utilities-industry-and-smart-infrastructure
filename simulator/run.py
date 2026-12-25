@@ -1,8 +1,10 @@
 """Plays the simulated fleet live, including the faults real devices produce.
 
-Modbus, BACnet and MQTT devices publish to the broker. LoRaWAN devices go through simulated gateways to ChirpStack.
+BACnet and MQTT devices publish to the broker. LoRaWAN devices go through simulated gateways to ChirpStack. Modbus
+meters wait to be asked, by the site collector.
 """
 
+import asyncio
 import base64
 import json
 import logging
@@ -18,8 +20,20 @@ from chirpstack_api import gw
 
 from adapters.registry import metric_dictionary
 from simulator.encode import as_bytes, gateway_stats, lorawan_payload, message, profile_of, read_command
-from simulator.fleet import EDGE, FARM_GATEWAY, FLEET, GATEWAY, JOIN_EUI, OTHER_FLEET, SPARE, app_key
+from simulator.fleet import (
+    CONNECTIONS,
+    EDGE,
+    FARM_GATEWAY,
+    FLEET,
+    GATEWAY,
+    JOIN_EUI,
+    OTHER_FLEET,
+    SPARE,
+    SPARE_MODBUS,
+    app_key,
+)
 from simulator.lorawan import JOIN_ACCEPT, LorawanDevice
+from simulator.modbus import ModbusServer, registers
 from simulator.physics import measure, obey
 
 log = logging.getLogger("simulator")
@@ -129,6 +143,27 @@ class Node:
         return True
 
 
+def modbus_unit(device: dict):
+    """The meter's memory, worked out anew for each question. A second is one snapshot, so 32-bit values fit together."""
+    profile = profile_of(device["model_key"])
+    seen: tuple[int, dict] = (0, {})
+
+    def look(function: int, address: int) -> int | None:
+        nonlocal seen
+        if seen[0] != int(time.time()):
+            seen = int(time.time()), registers(profile, measure(device["model_key"], {}, time.time(), None))
+        return seen[1].get((function, address))
+    return look
+
+
+async def serve_modbus() -> None:
+    meters = [d for d in [*FLEET, *SPARE_MODBUS] if "modbus" in d]
+    for c in CONNECTIONS:
+        units = {d["modbus"][1]: modbus_unit(d) for d in meters if d["modbus"][0] == c["name"]}
+        await ModbusServer(units, c["transport"] == "rtu_tcp", fault_rate=0.02).start(c["port"])
+    await asyncio.Event().wait()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     stopping = threading.Event()
@@ -154,11 +189,15 @@ def main() -> None:
 
     nodes, wired = [], []
     for device, home in [*((d, GATEWAY) for d in [*FLEET, *SPARE]), *((d, FARM_GATEWAY) for d in OTHER_FLEET)]:
-        if profile_of(device["model_key"])["protocol"] != "lorawan":
+        profile = profile_of(device["model_key"])
+        if profile["protocol"] == "modbus" or profile.get("collector"):
+            continue
+        if profile["protocol"] != "lorawan":
             wired.append(device)
         elif device["external_id"] not in gateways:
             nodes.append(Node(device, gateways[home]))
 
+    threading.Thread(target=lambda: asyncio.run(serve_modbus()), daemon=True).start()
     started = time.time()
     held: list[tuple[str, bytes]] = []
     while not stopping.is_set():

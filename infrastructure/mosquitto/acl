@@ -17,5 +17,17 @@ topic read application/+/device/+/command/#
 user platform
 topic read application/#
 topic read edge/#
+topic read collector/+/data/+
+topic read collector/+/status
+topic read collector/+/check
+topic write collector/+/config
+topic write collector/+/request
 topic read devices/#
 topic read eu868/gateway/+/event/stats
+
+# Site collectors. %u is the name in the collector's own certificate, so each one reaches only its own topics.
+pattern write collector/%u/data/+
+pattern write collector/%u/status
+pattern write collector/%u/check
+pattern read collector/%u/config
+pattern read collector/%u/request

@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { HistoryPanel } from "@/components/history";
 import { DeviceForm } from "@/components/device-form";
+import { CollectorPanel } from "@/components/collector";
 import { CommandPanel } from "@/components/commands";
 import { LinkPanel } from "@/components/link";
+import { CheckPanel, ModbusPanel } from "@/components/modbus";
 import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -39,9 +41,11 @@ export default function DevicePage() {
       {d.model_status === "simulated" && <p className="notice small">{t.simulatedNote}</p>}
       {device.error && <Pending error={device.error} />}
 
-      {!d.last_seen_at && !d.joins && <p className="notice">{t.waiting}</p>}
+      {!d.last_seen_at && !d.joins && !d.modbus && !d.collects && <p className="notice">{t.waiting}</p>}
 
       {d.joins && <LinkPanel device={d} gateway={gateway} canManage={!!canManage} />}
+      {d.modbus && <ModbusPanel device={d} link={d.modbus} gateway={gateway} />}
+      {d.collects && <CollectorPanel device={d} canManage={!!canManage} />}
 
       <HistoryPanel device={d} metrics={metrics.data} rules={rules.data ?? []} />
 
@@ -73,6 +77,8 @@ export default function DevicePage() {
       </div>
 
       {d.commands.length > 0 && me && <CommandPanel device={d} metrics={metrics.data} role={me.role} onChange={device.reload} />}
+
+      {d.modbus && me && <CheckPanel device={d} metrics={metrics.data} canTest={me.role !== "viewer"} />}
 
       {canManage && <details className="panel"><summary>{t.editDevice}</summary><DeviceForm key={d.id} device={d} onSaved={device.reload} /></details>}
 

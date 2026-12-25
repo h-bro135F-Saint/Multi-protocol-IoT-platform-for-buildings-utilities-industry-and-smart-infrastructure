@@ -71,7 +71,7 @@ def test_future_timestamp_is_rejected(db, at):
 @pytest.mark.parametrize("topic,payload", [
     ("devices/nobody/telemetry", b'{"event_id": "e", "observed_at": "2026-01-01T00:00:00Z"}'),
     ("devices/nobody/telemetry", b"\x00\xff{"),
-    ("edge/stranger/modbus/meter-main-01", b"{"),
+    ("edge/stranger/bacnet/mai-ahu-01", b"{"),
     ("devices/a\x00b/telemetry", b"{"),
 ])
 def test_unknown_or_garbled_is_quarantined(db, at, topic, payload):
@@ -80,15 +80,14 @@ def test_unknown_or_garbled_is_quarantined(db, at, topic, payload):
 
 
 def test_damaged_message_is_shown_on_its_device(db, at):
-    assert ingest(db, "devices/iot-gw-riyadh-01/telemetry", b"\x00\xff{", at(0)) == "rejected"
+    assert ingest(db, "devices/conv-riyadh-01/telemetry", b"\x00\xff{", at(0)) == "rejected"
     raw = db.execute("SELECT * FROM raw_events").fetchone()
-    assert raw["device_id"] == device(db, "iot-gw-riyadh-01")["id"] and raw["payload"] == "\\x00\\xff{"
-    assert device(db, "iot-gw-riyadh-01")["last_seen_at"] is None
+    assert raw["device_id"] == device(db, "conv-riyadh-01")["id"] and raw["payload"] == "\\x00\\xff{"
+    assert device(db, "conv-riyadh-01")["last_seen_at"] is None
 
 
 def test_edge_collector_cannot_speak_for_devices_not_linked_to_it(db, at):
-    topic, payload = edge("modbus", "meter-main-01", "e", at(0), edge_id="stranger", function=4, start=0,
-                          registers=[1] * 9)
+    topic, payload = edge("bacnet", "mai-ahu-01", "e", at(0), edge_id="stranger", points=[])
     assert ingest(db, topic, payload, at(0)) == "quarantined"
 
 
@@ -171,9 +170,9 @@ def test_two_channel_controller_keeps_channels_apart(db, at):
 
 
 def test_stored_envelope_keeps_payload_and_version(db, at):
-    topic, payload = direct("iot-gw-riyadh-01", "e", at(0), uptime_s=3600)
+    topic, payload = direct("conv-riyadh-01", "e", at(0), health={"queue": 3600})
     ingest(db, topic, payload, at(2))
     raw = db.execute("SELECT * FROM raw_events").fetchone()
-    assert json.loads(raw["payload"])["uptime_s"] == 3600
-    assert raw["adapter_version"] == "gateway_iot_industrial-v1"
+    assert json.loads(raw["payload"])["health"]["queue"] == 3600
+    assert raw["adapter_version"] == "converter_bacnet_to_mqtt-v1"
     assert (raw["observed_at"], raw["received_at"]) == (at(0), at(2))

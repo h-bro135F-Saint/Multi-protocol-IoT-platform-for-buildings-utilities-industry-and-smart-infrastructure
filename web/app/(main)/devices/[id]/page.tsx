@@ -8,6 +8,7 @@ import { DeviceForm } from "@/components/device-form";
 import { CollectorPanel } from "@/components/collector";
 import { CommandPanel } from "@/components/commands";
 import { LinkPanel } from "@/components/link";
+import { BehindPanel, MessagePoints, MqttPanel, SharesPanel } from "@/components/mqtt";
 import { CheckPanel, WirePanel } from "@/components/wired";
 import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
@@ -42,11 +43,15 @@ export default function DevicePage() {
       {d.model_status === "simulated" && <p className="notice small">{t.simulatedNote}</p>}
       {device.error && <Pending error={device.error} />}
 
-      {!d.last_seen_at && !d.joins && !d.wire && !d.collects && <p className="notice">{t.waiting}</p>}
+      {!d.last_seen_at && !d.joins && !d.wire && !d.collects && !d.connects && !d.topic && <p className="notice">{t.waiting}</p>}
 
       {d.joins && <LinkPanel device={d} gateway={gateway} canManage={!!canManage} />}
       {d.wire && <WirePanel device={d} link={d.wire} gateway={gateway} />}
       {d.wire && d.mappable && canManage && <PointsPanel key={`${d.wire.connection_id}/${d.wire.address}`} device={d} metrics={metrics.data} onSaved={device.reload} />}
+      {d.connects && <MqttPanel device={d} canManage={!!canManage} />}
+      {d.topic && <BehindPanel device={d} gateway={gateway} />}
+      {!d.wire && d.mappable && canManage && <MessagePoints key={d.topic} device={d} metrics={metrics.data} onSaved={device.reload} />}
+      {d.receives && <SharesPanel device={d} metrics={metrics.data} canManage={!!canManage} />}
       {d.collects && <CollectorPanel device={d} canManage={!!canManage} />}
 
       <HistoryPanel device={d} metrics={metrics.data} rules={rules.data ?? []} />
@@ -80,7 +85,7 @@ export default function DevicePage() {
 
       {d.commands.length > 0 && me && <CommandPanel device={d} metrics={metrics.data} role={me.role} onChange={device.reload} />}
 
-      {d.wire && me && (!d.mappable || d.points.length > 0) && <CheckPanel device={d} metrics={metrics.data} canTest={me.role !== "viewer"} />}
+      {me && (d.wire ? !d.mappable || d.points.length > 0 : d.mappable && d.points.length > 0) && <CheckPanel device={d} metrics={metrics.data} canTest={me.role !== "viewer"} />}
 
       {canManage && <details className="panel"><summary>{t.editDevice}</summary><DeviceForm key={d.id} device={d} onSaved={device.reload} /></details>}
 

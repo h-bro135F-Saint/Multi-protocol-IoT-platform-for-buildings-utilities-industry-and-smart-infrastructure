@@ -1,0 +1,3 @@
+# Devices, gateways and converters with a login of their own. %u is that login, so none can read or imitate another.
+pattern write from-device/%u/#
+pattern read to-device/%u/#

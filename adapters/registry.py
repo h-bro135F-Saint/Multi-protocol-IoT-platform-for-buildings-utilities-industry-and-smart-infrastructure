@@ -40,12 +40,17 @@ def profiles() -> dict[tuple[str, int], dict]:
     return found
 
 
+def uses_join(profile: dict) -> bool:
+    """LoRaWAN sensors join with a key. A LoRaWAN gateway is only known by its identifier."""
+    return profile["protocol"] == "lorawan" and profile["decoder"] in ("bytes", "slots")
+
+
 def capabilities(profile: dict, points: list[dict] | None = None) -> set[str]:
     """Every metric a device with this profile may report."""
     mapped = profile.get("points", []) if points is None else points
     names = {f["metric"] for f in profile.get("fields", [])} | {p["metric"] for p in mapped}
     names |= set(profile.get("derived_metrics", []))
-    if profile["protocol"] == "lorawan" and profile["decoder"] == "bytes":
+    if uses_join(profile):
         names |= {"signal_rssi_dbm", "signal_snr_db"}
     return names
 
@@ -154,6 +159,81 @@ def _decode_json(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metri
     return out
 
 
+# Words that devices use for yes and no.
+WORDS = {"on": 1, "off": 0, "true": 1, "false": 0, "online": 1, "offline": 0, "yes": 1, "no": 0}
+
+
+def leaves(body, path: str = "", depth: int = 0) -> dict[str, float | None]:
+    """Every single value in a message of unknown shape, by its path. None means it is there but is no number."""
+    if isinstance(body, (dict, list)):
+        out: dict[str, float | None] = {}
+        if depth < 8:
+            for key, item in body.items() if isinstance(body, dict) else enumerate(body):
+                out |= leaves(item, f"{path}.{key}" if path else str(key), depth + 1)
+                if len(out) > 1000:
+                    break
+        return out
+    if body is None:
+        return {}
+    if isinstance(body, str):
+        body = body.strip()
+        if body.lower() in WORDS:
+            return {path: float(WORDS[body.lower()])}
+        try:
+            body = float(body)
+        except ValueError:
+            return {path: None}
+    return {path: float(body) if math.isfinite(body) else None}
+
+
+def _decode_topics(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
+    found = leaves(payload["body"])
+    wanted = [(f["path"], f) for f in profile.get("fields", []) if f["topic"] == payload["topic"]]
+    head = f"{payload['topic']}|"
+    wanted += [(p["ref"][len(head):], p) for p in ctx.points if p["ref"].startswith(head)]
+    out = []
+    for path, target in wanted:
+        if (value := found.get(path)) is not None:
+            out.append(_metric(target["metric"], value * target.get("scale", 1) + target.get("offset", 0),
+                               target.get("channel", "")))
+    return out
+
+
+SLOT_FORMATS = {0: ">xxH", 1: ">xxh", 2: ">I", 3: ">i", 4: ">f"}
+
+
+def read_slots(profile: dict, payload: dict) -> list[dict]:
+    """What a converter packed into one radio message: numbered values, each with its own format."""
+    if payload.get("f_port") != profile["slots_port"]:
+        return []
+    data = bytes.fromhex(payload["hex"])
+    if not data or len(data) % 6:
+        raise DecodeError("the message does not consist of whole slots")
+    out = []
+    for i in range(0, len(data), 6):
+        form, result = data[i + 1] >> 4, data[i + 1] & 15
+        if form not in SLOT_FORMATS:
+            raise DecodeError(f"slot {data[i]} has an unknown format")
+        value = struct.unpack(SLOT_FORMATS[form], data[i + 2:i + 6])[0]
+        good = result == 0 and math.isfinite(value)
+        out.append({"ref": f"slot,{data[i]}", "value": value if good else 0, "fault": not good})
+    return out
+
+
+def _decode_slots(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
+    if payload.get("f_port") == profile["health_port"]:
+        return _decode_bytes(profile | {"f_port": profile["health_port"]}, payload, ctx)
+    try:
+        slots = read_slots(profile, payload)
+    except DecodeError:
+        raise
+    except (KeyError, ValueError, TypeError) as exc:
+        raise DecodeError("payload is not valid bytes") from exc
+    if not slots:
+        raise DecodeError(f"unexpected fPort {payload.get('f_port')}")
+    return _decode_points(profile, {"points": slots}, ctx)
+
+
 def _distance(metrics: list[Metric]) -> float | None:
     return next((m.value for m in metrics if m.name == "distance_m" and m.quality == "good"), None)
 
@@ -179,7 +259,7 @@ def _bin_fill(metrics: list[Metric], install: dict) -> list[Metric]:
 
 
 DECODERS = {"bytes": _decode_bytes, "registers": _decode_registers, "points": _decode_points,
-            "json": _decode_json}
+            "json": _decode_json, "topics": _decode_topics, "slots": _decode_slots}
 DERIVED = {"tank_level": _tank_level, "bin_fill": _bin_fill}
 
 

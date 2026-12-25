@@ -9,14 +9,15 @@ from psycopg.types.json import Jsonb
 
 from adapters.registry import profiles
 from app.auth import hasher
-from app.catalogue import FAMILIES
+from app.catalogue import FAMILIES, OTHER
 from app.collectors import ConnectionIn, insert_connection, open_access
 from app.config import settings
 from app.devices import insert_device, insert_points
+from app.external import new_login
 from app.ingest import ingest
-from simulator.encode import as_bytes, message, profile_of
-from simulator.fleet import CONNECTIONS, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET
-from simulator.physics import measure
+from simulator.encode import as_bytes, message, mqtt_messages, profile_of
+from simulator.fleet import CONNECTIONS, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET, SHARED
+from simulator.physics import play
 
 ASSETS = {
     "roof": ("building", "Roof", "السطح"), "plant": ("plant_room", "Plant room", "غرفة المعدات"),
@@ -32,7 +33,7 @@ USERS = [("admin", "Demo admin"), ("operator", "Demo operator"), ("technician", 
 
 def catalogue(db) -> None:
     ready = {model for model, _ in profiles()}
-    for f_pos, (family, en, ar, models) in enumerate(FAMILIES):
+    for f_pos, (family, en, ar, models) in enumerate([*FAMILIES, OTHER]):
         db.execute("""INSERT INTO device_families VALUES (%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
                       SET position=excluded.position, name_en=excluded.name_en, name_ar=excluded.name_ar""",
                    [family, f_pos, en, ar])
@@ -43,7 +44,7 @@ def catalogue(db) -> None:
                      name_ar=excluded.name_ar, listed_protocols=excluded.listed_protocols, note=excluded.note,
                      status=CASE WHEN device_models.status='certified' THEN 'certified' ELSE excluded.status END""",
                 [key, family, m_pos, m_en, m_ar, protocols, note,
-                 "simulated" if key in ready else "awaiting_datasheet"])
+                 "generic" if family == "other" else "simulated" if key in ready else "awaiting_datasheet"])
     for (model, version), definition in profiles().items():
         stored = db.execute("SELECT definition FROM device_profiles WHERE model_key=%s AND version=%s",
                             [model, version]).fetchone()
@@ -78,11 +79,18 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
                             {"version": definition["version"], "definition": definition})
         insert_points(db, tid, row["id"], d.get("points", []))
         devices[d["external_id"]] = row["id"]
+        if definition["decoder"] == "topics" and not d["via"]:
+            new_login(db, tid, row["id"])  # provision gives the simulator a login whose password it knows
+        if definition.get("receives"):
+            wanted = row["id"]
         if definition.get("collector"):
             open_access(db, tid, row["id"])
             lines = {c["name"]: insert_connection(db, tid, row["id"], ConnectionIn(**c))["id"] for c in CONNECTIONS}
         # Remote control starts off for every device a person adds. The simulated ones can harm nothing.
         db.execute("UPDATE devices SET control_enabled = %s WHERE id = %s", ["commands" in definition, row["id"]])
+    for name, source, metric in SHARED if fleet is FLEET else ():
+        db.execute("INSERT INTO shared_readings (tenant_id, target_id, source_id, metric, topic) VALUES (%s,%s,%s,%s,%s)",
+                   [tid, wanted, devices[source], metric, name])
     # The plan's example waits five minutes; the demo waits one so the alarm is seen sooner.
     db.execute(
         """INSERT INTO rules (tenant_id, name_en, name_ar, kind, asset_id, metric, comparator, threshold,
@@ -103,12 +111,18 @@ def history(db, fleet, gateway: str) -> None:
     if not settings().demo_history_hours:
         return
     access = db.execute("SELECT id FROM collector_access WHERE revoked_at IS NULL LIMIT 1").fetchone()["id"]
+    logins = {r["external_id"]: r["username"] for r in db.execute(
+        "SELECT d.external_id, l.username FROM mqtt_logins l JOIN devices d ON d.id = l.device_id WHERE l.revoked_at IS NULL")}
     now = int(time.time())
     for when in range(now - settings().demo_history_hours * 3600, now + 1, 300):
         for d in fleet:
-            topic, body = message(d, measure(d["model_key"], d["install"], when, None),
-                                  datetime.fromtimestamp(when, UTC), gateway, str(access))
-            ingest(db, topic, as_bytes(body))
+            at, values = datetime.fromtimestamp(when, UTC), play(d, when, None)
+            if username := logins.get(d["external_id"]) or logins.get(d["via"]):
+                messages = [m for m in mqtt_messages(d, values, at, username) if not m[0].endswith("bridge/state")]
+            else:
+                messages = [message(d, values, at, gateway, str(access))]
+            for topic, body in messages:
+                ingest(db, topic, as_bytes(body))
 
 
 def seed(url: str) -> None:

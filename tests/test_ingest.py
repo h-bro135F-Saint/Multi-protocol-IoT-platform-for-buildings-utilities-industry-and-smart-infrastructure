@@ -36,7 +36,7 @@ def test_all_nine_families_share_one_path(db, at):
         count = db.execute("SELECT count(*) AS n FROM telemetry_readings WHERE device_id = %s",
                            [device(db, ext)["id"]]).fetchone()["n"]
         assert count == len(expected)
-    assert len({family for family, *_ in SAMPLES.values()}) == 9
+    assert len({family for family, *_ in SAMPLES.values()} - {"other"}) == 9
 
 
 def test_same_event_is_stored_once_but_equal_values_are_kept(db, at):
@@ -73,6 +73,11 @@ def test_future_timestamp_is_rejected(db, at):
     ("devices/nobody/telemetry", b"\x00\xff{"),
     ("collector/stranger/data/mai-ahu-01", b"{"),
     ("devices/a\x00b/telemetry", b"{"),
+    ("from-device/login-nobody/health", b'{"queue": 1}'),
+    ("from-device/login-conv-riyadh-01", b"1"),
+    ("from-device/login-conv-riyadh-01/a|b", b"1"),
+    ("from-device/login-conv-riyadh-01/a\x00b", b"1"),
+    ("from-device/login-conv-riyadh-01/big", b"1" * 70000),
 ])
 def test_unknown_or_garbled_is_quarantined(db, at, topic, payload):
     assert ingest(db, topic, payload, at(0)) == "quarantined"
@@ -80,10 +85,9 @@ def test_unknown_or_garbled_is_quarantined(db, at, topic, payload):
 
 
 def test_damaged_message_is_shown_on_its_device(db, at):
-    assert ingest(db, "devices/conv-riyadh-01/telemetry", b"\x00\xff{", at(0)) == "rejected"
+    assert ingest(db, *direct("conv-riyadh-01", "health", b"{\x00\xff"), at(0)) == "rejected"
     raw = db.execute("SELECT * FROM raw_events").fetchone()
-    assert raw["device_id"] == device(db, "conv-riyadh-01")["id"] and raw["payload"] == "\\x00\\xff{"
-    assert device(db, "conv-riyadh-01")["last_seen_at"] is None
+    assert raw["device_id"] == device(db, "conv-riyadh-01")["id"] and raw["payload"] == "{\\x00\\xff"
 
 
 def test_low_tank_raises_one_alarm_and_one_job(db, at):
@@ -165,9 +169,9 @@ def test_two_channel_controller_keeps_channels_apart(db, at):
 
 
 def test_stored_envelope_keeps_payload_and_version(db, at):
-    topic, payload = direct("conv-riyadh-01", "e", at(0), health={"queue": 3600})
+    topic, payload = direct("conv-riyadh-01", "health", {"queue": 3600}, at(0))
     ingest(db, topic, payload, at(2))
     raw = db.execute("SELECT * FROM raw_events").fetchone()
-    assert json.loads(raw["payload"])["health"]["queue"] == 3600
-    assert raw["adapter_version"] == "converter_bacnet_to_mqtt-v1"
+    assert json.loads(raw["payload"])["queue"] == 3600
+    assert raw["adapter_version"] == "converter_bacnet_to_mqtt-v2"
     assert (raw["observed_at"], raw["received_at"]) == (at(0), at(2))

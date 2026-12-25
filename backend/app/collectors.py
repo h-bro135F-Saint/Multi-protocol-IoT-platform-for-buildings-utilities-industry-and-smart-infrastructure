@@ -208,16 +208,31 @@ def checks(device_id: UUID, session: Current, db: Db):
 
 @router.post("/devices/{device_id}/checks", status_code=201)
 def create_check(device_id: UUID, session: Technician, db: Db):
-    """Asks the collector to read the device now. The result arrives through the worker."""
-    owned(db, "devices", device_id, session.tenant_id)
+    """Asks the collector to read the device now; the result arrives through the worker. A device that sends by itself
+    cannot be asked, so its newest readings are taken."""
+    row = owned(db, "devices", device_id, session.tenant_id, lock=True)
     if not db.execute("SELECT 1 FROM wired_devices WHERE device_id = %s FOR UPDATE", [device_id]).fetchone():
-        raise HTTPException(422, "Only a device read by a site collector can be tested")
+        return _check_newest(db, row, session)
     if points_missing(db, device_id):
         raise HTTPException(422, "Choose the points to read first")
     if db.execute("SELECT 1 FROM device_checks WHERE device_id = %s AND status = 'pending'", [device_id]).fetchone():
         raise HTTPException(409, "A test is already running")
     row = db.execute("INSERT INTO device_checks (tenant_id, device_id, requested_by) VALUES (%s,%s,%s) RETURNING id",
                      [session.tenant_id, device_id, session.user_id]).fetchone()
+    return db.execute(CHECK_SQL + " WHERE c.id = %s", [row["id"]]).fetchone()
+
+
+def _check_newest(db, device: dict, session) -> dict:
+    readings = db.execute(
+        """SELECT metric AS name, channel, value, unit, quality, observed_at FROM latest_device_state
+           WHERE device_id = %s AND observed_at > now() - make_interval(secs => %s) ORDER BY metric, channel""",
+        [device["id"], 3 * device["expected_interval_s"]]).fetchall()
+    if not readings:
+        raise HTTPException(422, "There are no recent readings to compare")
+    at = max(r.pop("observed_at") for r in readings)
+    row = db.execute("""INSERT INTO device_checks (tenant_id, device_id, requested_by, status, finished_at, readings)
+                        VALUES (%s,%s,%s,'done',%s,%s) RETURNING id""",
+                     [session.tenant_id, device["id"], session.user_id, at, Jsonb(readings)]).fetchone()
     return db.execute(CHECK_SQL + " WHERE c.id = %s", [row["id"]]).fetchone()
 
 

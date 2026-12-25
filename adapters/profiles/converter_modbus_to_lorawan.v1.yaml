@@ -1,0 +1,18 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. Replace it with the manufacturer's datasheet (as a
+# new version) before connecting a real device.
+# Port 11: health. Port 10: any number of slots, 6 bytes each: slot number, format and result, value (4 bytes).
+#   format (high half of the byte): 0 u16, 1 i16, 2 u32, 3 i32, 4 f32.   result (low half): 0 read, otherwise not read.
+# Which register is in which slot is set in the converter. What a slot means is chosen for each converter in the platform.
+model: converter_modbus_to_lorawan
+version: 1
+protocol: lorawan
+decoder: slots
+slots_port: 10
+health_port: 11
+length: 5
+headline: [active_power_kw, bridge_last_poll_age_s]
+fields:
+  - {offset: 0, type: u16, metric: bridge_errors_total}
+  - {offset: 2, type: u16, metric: bridge_last_poll_age_s}
+  - {offset: 4, type: u8,  metric: bridge_queue_depth}
+points: []

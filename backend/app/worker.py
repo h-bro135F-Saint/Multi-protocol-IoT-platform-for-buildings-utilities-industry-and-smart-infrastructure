@@ -20,6 +20,7 @@ from app.commands import close_overdue, dispatch_next
 from app.config import settings
 from app.db import make_pool
 from app.engine import check_offline
+from app.external import Sharer, write_logins
 from app.ingest import ingest, quarantine
 from connectors.parse import SUBSCRIPTIONS
 
@@ -64,7 +65,7 @@ class Worker:
         while self.running:
             try:
                 with self.pool.connection() as conn:
-                    outcome = ingest(conn, message.topic, message.payload)
+                    outcome = ingest(conn, message.topic, message.payload, retained=message.retain)
                 if outcome == "quarantined":
                     log.debug("quarantined message on %s", message.topic)
                 elif outcome == "rejected":
@@ -121,17 +122,22 @@ class Worker:
             time.sleep(1)
 
     def direct_collectors(self) -> None:
-        """Settings and test requests for site collectors. Without the broker they wait."""
-        dispatcher = Dispatcher(lambda topic, body, keep: self.client.publish(topic, body, qos=1, retain=keep))
+        """Settings and requests for site collectors, logins for the broker, and readings for converters."""
+        def publish(topic: str, body: bytes, keep: bool) -> None:
+            self.client.publish(topic, body, qos=1, retain=keep)
+        dispatcher, sharer = Dispatcher(publish), Sharer(publish)
         while self.running:
             if self.connected_at is not None:
                 try:
                     with self.pool.connection(timeout=5) as conn:
                         dispatcher.run(conn)
+                    with self.pool.connection(timeout=5) as conn:
+                        write_logins(conn)
+                        sharer.run(conn)
                 except (psycopg.OperationalError, PoolTimeout) as exc:
                     log.warning("collectors wait, database unavailable: %s", type(exc).__name__)
                 except Exception:
-                    log.exception("could not direct the collectors")
+                    log.exception("could not direct the collectors and converters")
             time.sleep(1)
 
     def run(self) -> None:

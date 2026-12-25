@@ -14,6 +14,7 @@ x-backend-env: &backend-env
   CA_FOLDER: /ca
   COLLECTOR_HOST: ${COLLECTOR_HOST:-mqtt}
   COLLECTOR_PORT: "8883"
+  DEVICE_PORT: "8884"
 
 services:
   db:
@@ -58,15 +59,26 @@ services:
         mosquitto_passwd -b $$f chirpstack "$$CHIRPSTACK"
         mkdir -p /mosquitto/data/tls
         cp /broker-tls/* /mosquitto/data/tls/
+        d=/mosquitto/data/device-passwords
+        touch $$d
         chown -R mosquitto:mosquitto /mosquitto/data
-        chmod 600 $$f
+        chmod 600 $$f $$d
+        # The worker writes the devices' logins. A changed list is taken over at once, and a removed login is cut off.
+        while sleep 2; do
+          if [ -f /device-logins/passwords ] && ! cmp -s /device-logins/passwords $$d; then
+            cat /device-logins/passwords > $$d && kill -HUP 1
+          fi
+        done &
         exec mosquitto -c /mosquitto/config/mosquitto.conf
-    ports: ["127.0.0.1:1883:1883", "${COLLECTOR_BIND:-127.0.0.1}:8883:8883"]
+    ports: ["127.0.0.1:1883:1883", "${COLLECTOR_BIND:-127.0.0.1}:8883:8883", "${DEVICE_BIND:-127.0.0.1}:8884:8884"]
     volumes:
       - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./infrastructure/mosquitto/acl:/mosquitto/config/acl:ro
+      - ./infrastructure/mosquitto/acl-collectors:/mosquitto/config/acl-collectors:ro
+      - ./infrastructure/mosquitto/acl-devices:/mosquitto/config/acl-devices:ro
       - mqtt:/mosquitto/data
       - broker-tls:/broker-tls:ro
+      - device-logins:/device-logins:ro
     depends_on:
       certificates: {condition: service_completed_successfully}
     healthcheck:
@@ -139,13 +151,13 @@ services:
     depends_on:
       chirpstack: {condition: service_healthy}
 
-  # Registers the demo customers' LoRaWAN devices with ChirpStack and gives the simulated site its connection file.
+  # Registers the demo customers' LoRaWAN devices with ChirpStack and gives the simulated site its connection files.
   provision:
     <<: *backend
     restart: "no"
     command: python -m app.provision
     environment: *backend-env
-    volumes: ["chirpstack-keys:/keys:ro", "collector-ca:/ca:ro", "demo-collector:/demo-collector"]
+    volumes: ["chirpstack-keys:/keys:ro", "collector-ca:/ca:ro", "demo-collector:/demo-collector", "demo-logins:/demo-logins"]
     depends_on:
       chirpstack-access: {condition: service_completed_successfully}
 
@@ -171,7 +183,8 @@ services:
       MQTT_HOST: mqtt
       MQTT_USERNAME: platform
       MQTT_PASSWORD: ${MQTT_PLATFORM_PASSWORD}
-    volumes: ["chirpstack-keys:/keys:ro"]
+      LOGINS_FILE: /device-logins/passwords
+    volumes: ["chirpstack-keys:/keys:ro", "device-logins:/device-logins"]
     depends_on:
       provision: {condition: service_completed_successfully}
       mqtt: {condition: service_healthy}
@@ -192,6 +205,8 @@ services:
       MQTT_HOST: mqtt
       MQTT_USERNAME: simulator
       MQTT_PASSWORD: ${MQTT_SIMULATOR_PASSWORD}
+      LOGINS_FILE: /demo-logins/logins.json
+    volumes: ["demo-logins:/demo-logins:ro"]
     depends_on:
       worker: {condition: service_healthy}
 
@@ -215,4 +230,4 @@ services:
 
 # Fixed, because the demo's BACnet network is set up with this range. Change it here and in simulator/fleet.py.
 networks: {site: {ipam: {config: [{subnet: 172.30.47.0/24}]}}}
-volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}, collector-ca: {}, broker-tls: {}, demo-collector: {}, collector-data: {}}
+volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}, collector-ca: {}, broker-tls: {}, demo-collector: {}, collector-data: {}, demo-logins: {}, device-logins: {}}

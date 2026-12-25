@@ -37,6 +37,13 @@ chilled_water_supply_temperature_c: {unit: °C, min: -10, max: 60, kind: gauge, 
 bridge_queue_depth:     {unit: "",     min: 0,    max: 1.0e+6,  kind: gauge,   en: Messages waiting,      ar: الرسائل المنتظرة}
 bridge_errors_total:    {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Bridge errors,         ar: أخطاء المحول}
 bridge_last_poll_age_s: {unit: s,      min: 0,    max: 1.0e+7,  kind: gauge,   en: Time since last poll,  ar: الزمن منذ آخر قراءة}
+bridge_last_update_age_s: {unit: s,    min: 0,    max: 1.0e+7,  kind: gauge,   en: Time since last update, ar: الزمن منذ آخر تحديث}
+bridge_running:         {unit: "",     min: 0,    max: 1,       kind: state,   en: Radio service,         ar: خدمة الراديو, states: {0: {en: Stopped, ar: متوقفة}, 1: {en: Running, ar: تعمل}}}
+vibration_mm_s:         {unit: mm/s,   min: 0,    max: 200,     kind: gauge,   en: Vibration,             ar: الاهتزاز}
+bearing_temperature_c:  {unit: °C,     min: -40,  max: 200,     kind: gauge,   en: Bearing temperature,   ar: حرارة المحمل}
+motion_detected:        {unit: "",     min: 0,    max: 1,       kind: state,   en: Motion,                ar: الحركة, states: {0: {en: None, ar: لا توجد}, 1: {en: Detected, ar: مكتشفة}}}
+running:                {unit: "",     min: 0,    max: 1,       kind: state,   en: Equipment,             ar: المعدة, states: {0: {en: Stopped, ar: متوقفة}, 1: {en: Running, ar: تعمل}}}
+link_quality:           {unit: "",     min: 0,    max: 255,     kind: gauge,   en: Radio link quality,    ar: جودة الاتصال الراديوي}
 gateway_uptime_h:       {unit: h,      min: 0,    max: 1.0e+6,  kind: counter, en: Uptime,                ar: مدة التشغيل}
 gateway_rx_packets:     {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Packets received,      ar: الحزم المستقبلة}
 gateway_tx_packets:     {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Packets sent,          ar: الحزم المرسلة}

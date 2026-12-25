@@ -9,6 +9,7 @@ COPY simulator simulator
 COPY backend backend
 COPY collector collector
 # Named volumes take their owner from these folders.
-RUN useradd --system --uid 10001 app && mkdir /ca /broker-tls /demo-collector && chown app /ca /broker-tls /demo-collector
+RUN useradd --system --uid 10001 app && mkdir /ca /broker-tls /demo-collector /demo-logins /device-logins \
+  && chown app /ca /broker-tls /demo-collector /demo-logins /device-logins
 USER app
 ENV PATH=/srv/.venv/bin:$PATH PYTHONPATH=/srv:/srv/backend PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

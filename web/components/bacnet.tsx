@@ -73,19 +73,36 @@ export function FindControllers({ connection: c, timezone }: { connection: Conne
 
 const round = (value: number) => Number(value.toPrecision(7));
 
-/** Chooses which of a controller's points are read, and what each one measures. */
+/** Chooses which of a BACnet controller's points are read. */
 export function PointsPanel({ device: d, metrics, onSaved }: { device: Device; metrics: Record<string, MetricSpec>; onSaved: () => Promise<void> }) {
+  const { t, number } = useI18n();
+  const { scan, running, busy, problem, start } = useScan<{ points: FoundPoint[]; left_out: number }>(d.wire!.connection_id, d.wire!.address);
+  return (
+    <PointsEditor device={d} metrics={metrics} onSaved={onSaved} found={scan?.status === "done" ? scan.result!.points : []}>
+      <div className="row">
+        <button disabled={busy} onClick={start}>{t.findPoints}</button>
+        {running && <span role="status">{t.searching}</span>}
+        {problem}
+      </div>
+      <ScanProblem scan={scan} />
+      {scan?.status === "done" && scan.result!.left_out > 0 && <p className="notice small">{t.leftOut(number(scan.result!.left_out))}</p>}
+    </PointsEditor>
+  );
+}
+
+/** What each value of a device measures. `direct` is for values that the device sends by itself. */
+export function PointsEditor({ device: d, metrics, onSaved, found, direct = false, children }: {
+  device: Device; metrics: Record<string, MetricSpec>; onSaved: () => Promise<void>; found: FoundPoint[]; direct?: boolean; children: React.ReactNode;
+}) {
   const { t, lang, pick, number, reading } = useI18n();
   const assets = useApi<Asset[]>("assets");
   const [rows, setRows] = useState<Point[]>(d.points);
   const [changed, setChanged] = useState(false);
-  const { scan, running, busy, problem, start } = useScan<{ points: FoundPoint[]; left_out: number }>(d.wire!.connection_id, d.wire!.address);
   const save = useSubmit(async () => {
     await call(`devices/${d.id}/points`, { points: rows }, "PUT");
     setChanged(false);
     await onSaved();
   });
-  const found = scan?.status === "done" ? scan.result!.points : [];
   const source = (ref: string) => found.find((f) => f.ref === ref);
   const edit = (i: number, change: Partial<Point>) => {
     setRows(rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
@@ -102,18 +119,18 @@ export function PointsPanel({ device: d, metrics, onSaved }: { device: Device; m
   return (
     <section className="panel stack">
       <h2>{t.points}</h2>
-      <p className="soft">{t.pointsHint}</p>
+      <p className="soft">{direct ? t.valuesHint : t.pointsHint}</p>
       <form className="stack" onSubmit={save.onSubmit}>
-        {!rows.length ? <p>{t.noPoints}</p> : (
+        {!rows.length ? <p>{direct ? t.noMessagePoints : t.noPoints}</p> : (
           <div className="scroll"><table className="points">
             <thead><tr><th>{t.point}</th><th>{t.measures}</th><th>{t.partName}</th><th>{t.factor}</th><th>{t.offset}</th><th>{t.asset}</th><th>{t.result}</th><th /></tr></thead>
             <tbody>{rows.map((r, i) => {
               const from = source(r.ref), spec = metrics[r.metric];
-              const odd = from && spec && !conversion(from.unit, spec);
+              const odd = from && spec && (from.unit || !direct) && !conversion(from.unit, spec);
               const value = from?.value === null || from?.value === undefined ? null : from.value * r.scale + r.offset;
               return (
                 <tr key={r.ref}>
-                  <td><bdi>{r.label || r.ref}</bdi><div className="soft small"><bdi>{r.ref}</bdi></div></td>
+                  <td><bdi>{r.label || r.ref}</bdi><Ref of={r.ref} name={r.label} /></td>
                   <td><select required aria-label={t.measures} value={r.metric} onChange={(e) => choose(i, e.target.value)}>
                     <option value="">{t.chooseMeasurement}</option>
                     {names.map(([key, m]) => <option key={key} value={key}>{m[lang]}{m.unit && ` (${m.unit})`}</option>)}
@@ -127,7 +144,7 @@ export function PointsPanel({ device: d, metrics, onSaved }: { device: Device; m
                   </select></td>
                   <td className="num">{value !== null && spec && <bdi>{reading(spec, { value, unit: spec.unit })}</bdi>}
                     {odd && <div><Status tone="warning">{t.checkFactor(from.unit || t.noUnit)}</Status></div>}
-                    {found.length > 0 && !from && <div><Status tone="warning">{t.pointGone}</Status></div>}</td>
+                    {found.length > 0 && !from && <div><Status tone="warning">{direct ? t.valueGone : t.pointGone}</Status></div>}</td>
                   <td><button type="button" aria-label={`${t.removePoint} ${r.label || r.ref}`} onClick={() => { setRows(rows.filter((_, j) => j !== i)); setChanged(true); }}>{t.removePoint}</button></td>
                 </tr>
               );
@@ -140,23 +157,17 @@ export function PointsPanel({ device: d, metrics, onSaved }: { device: Device; m
           {save.problem}
         </div>
       </form>
-      <div className="row">
-        <button disabled={busy} onClick={start}>{t.findPoints}</button>
-        {running && <span role="status">{t.searching}</span>}
-        {problem}
-      </div>
-      <ScanProblem scan={scan} />
-      {scan?.status === "done" && scan.result!.left_out > 0 && <p className="notice small">{t.leftOut(number(scan.result!.left_out))}</p>}
+      {children}
       {free.length > 0 && (
         <div className="scroll"><table>
-          <thead><tr><th>{t.point}</th><th>{t.description}</th><th>{t.valueInController}</th><th /></tr></thead>
+          <thead><tr><th>{t.point}</th><th>{t.description}</th><th>{direct ? t.valueInMessage : t.valueInController}</th><th /></tr></thead>
           <tbody>{free.map((f) => (
             <tr key={f.ref}>
-              <td><bdi>{f.name || f.ref}</bdi><div className="soft small"><bdi>{f.ref}</bdi></div></td>
+              <td><bdi>{f.name || f.ref}</bdi><Ref of={f.ref} name={f.name} /></td>
               <td><bdi>{f.description}</bdi></td>
               <td className="num">{f.fault ? <Status tone="warning">{t.quality.sensor_fault}</Status> : f.value !== null && <bdi>{number(f.value)} {f.unit !== "no-units" && f.unit}</bdi>}</td>
               <td><button aria-label={`${t.usePoint} ${f.name || f.ref}`} onClick={() => {
-                setRows([...rows, { ref: f.ref, label: f.name, metric: "", channel: "", scale: 1, offset: 0, asset_id: null }]);
+                setRows([...rows, { ref: f.ref, label: f.name, metric: f.suggest ?? "", channel: "", scale: 1, offset: 0, asset_id: null }]);
                 setChanged(true);
               }}>{t.usePoint}</button></td>
             </tr>
@@ -165,6 +176,12 @@ export function PointsPanel({ device: d, metrics, onSaved }: { device: Device; m
       )}
     </section>
   );
+}
+
+/** Where a value is found, unless its name already says so. */
+function Ref({ of, name }: { of: string; name: string }) {
+  const place = of.replace(/^\|/, "").replace("|", " ");
+  return place === name ? null : <div className="soft small"><bdi>{place}</bdi></div>;
 }
 
 /** Keeps what is being typed, such as "-" or "0.", until it is a number. */

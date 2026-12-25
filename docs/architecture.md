@@ -1,4 +1,4 @@
-# Architecture, as built up to phase 5
+# Architecture, as built up to phase 6
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
@@ -6,7 +6,7 @@ LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──
 Modbus and BACnet:
           meter, controller <── collector at the site (keeps readings on disk) ── MQTT over TLS, own certificate ──> mosquitto
 
-other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
+other devices, converters, RF gateways ─ MQTT over TLS, own login ─> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
                                      │  connectors: protocol -> native message
                                      │  adapters:   profile  -> standard envelope
                                      └─ rules -> alarms -> work orders
@@ -15,12 +15,15 @@ other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + Timesc
 The worker is the only writer of telemetry. The API registers LoRaWAN devices with ChirpStack and records commands; the
 worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
 The worker also sends each site collector its settings. Modbus and BACnet are read only. See [site collector](edge-collector.md).
+Devices with an MQTT login of their own: see [MQTT devices](mqtt-devices.md).
 
 ## The path of a message
 
 1. The broker keeps each message until the worker confirms it. The worker confirms only after the database commit.
 2. The connector (`connectors/parse.py`) reads the transport: a ChirpStack event, a Modbus register
-   block, BACnet object values, or plain MQTT.
+   block, BACnet object values, or a site
+   gateway's report. For devices with their own MQTT login, `backend/app/external.py` does this: the login says who is
+   sending, and the topic says which device behind it the message is about.
 3. The device is found by its identifier. A message through a site collector is accepted only for devices linked
    to that collector.
 4. The profile (`adapters/profiles/*.yaml`) turns it into metrics with units and a quality flag.
@@ -43,6 +46,10 @@ The worker also sends each site collector its settings. Modbus and BACnet are re
 | Rule edited or turned off, or a device moved to another asset | Its open alarm is cleared and the rule starts judging again from the next message. Work orders stay open |
 | Broker connection lost | The dashboard warns, and devices are not blamed for being silent |
 
+The broker has three ports, each with its own logins and list of allowed topics: 1883 for the platform's own programs, 8883
+for site collectors with certificates, 8884 for MQTT devices with passwords. The worker writes the device logins, as
+hashes, from the database to the broker.
+
 Times are stored in UTC and shown in the site's time zone. The device's time and the server's time are both kept.
 
 ## Customer separation
@@ -51,8 +58,8 @@ Every query in the API filters by the customer in the signed session. Composite 
 itself refuse a row that links two customers. `tests/test_api.py` tries to read and change another customer's data
 through each API group, and checks that every route needs a session.
 
-Still to do before real customers: PostgreSQL row-level security as a second layer, as the plan says; TLS on HTTP and
-on the broker port that direct MQTT devices use (phase 6); a separate login for each of those devices; limits on login attempts; password change and MFA.
+Still to do before real customers: PostgreSQL row-level security as a second layer, as the plan says; TLS on HTTP;
+limits on login attempts; password change and MFA.
 
 ## Choices that differ from the plan
 

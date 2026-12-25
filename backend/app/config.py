@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # broker's certificate.
     collector_host: str = "localhost"
     collector_port: int = 8883
+    # MQTT devices, gateways and converters connect to the same host on this port, with a password over TLS.
+    device_port: int = 8884
+    # The broker reads the devices' logins from this file. Empty means the worker does not write it.
+    logins_file: str = ""
     # Holds the authority that signs collector certificates. Empty means no collector can be connected.
     ca_folder: str = ""
 

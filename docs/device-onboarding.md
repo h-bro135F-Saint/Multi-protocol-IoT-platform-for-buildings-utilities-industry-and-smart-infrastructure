@@ -16,8 +16,10 @@ A device can be deleted only until it sends its first message. After that its hi
 ## A new model
 
 1. Get the datasheet for the exact model and firmware.
-2. Add `adapters/profiles/<model>.v1.yaml`. Copy the closest existing one. The four decoders are `bytes` (LoRaWAN),
-   `registers` (Modbus), `points` (BACnet, with an empty list when each controller is programmed differently) and `json` (MQTT).
+2. Add `adapters/profiles/<model>.v1.yaml`. Copy the closest existing one. The decoders are `bytes` (LoRaWAN),
+   `registers` (Modbus), `points` (BACnet, with an empty list when each controller is programmed differently) `json` and `topics` (MQTT),
+   and `slots` (converters that pack numbered values). A device that merely sends its own MQTT format needs no profile:
+   see [MQTT devices](mqtt-devices.md).
 3. If it measures something new, add it to `adapters/common/metrics.yaml` with English and Arabic names.
 4. Add real sample messages from the manufacturer to `tests/samples.py`, with the values worked out by hand.
 5. If it can be controlled over LoRaWAN, list each command with its range, as `thermostat_touchscreen.v2.yaml` does.

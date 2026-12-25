@@ -1,7 +1,7 @@
 # IoT platform
 
 One backend, one database and one dashboard for every device, whatever protocol it speaks. It covers
-phases 1 to 5 of the master plan on simulated devices from all nine product families. It needs no hardware.
+phases 1 to 6 of the master plan on simulated devices from all nine product families. It needs no hardware.
 LoRaWAN devices go through a real network server, [ChirpStack](https://www.chirpstack.io), which starts with the rest.
 Modbus and BACnet devices are read by a real [site collector](docs/edge-collector.md), a small program meant for a computer at the site.
 
@@ -68,6 +68,10 @@ A BACnet controller is waiting as well. On the page of the Plant room IoT gatewa
 205. On its page, choose "List the controller's points", pick the ones to read and say what each one measures. This one
 reports in Fahrenheit, so the platform fills in the conversion.
 
+Two Zigbee sensors and a second chiller already send through registered gateways. On the page of the Zigbee gateway, or of the
+Chiller BACnet converter, choose "Add device" beside one, then pick its values. To connect a real MQTT device, see
+[MQTT devices](docs/mqtt-devices.md).
+
 To see the collector keep readings through an internet outage, cut its connection for a minute or two and watch
 "Readings waiting to be sent" on the page of the Plant room IoT gateway afterwards:
 
@@ -111,7 +115,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
 | `infrastructure/` | Settings for the message broker and ChirpStack |
-| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md) |
+| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md) |
 
 ## License
 

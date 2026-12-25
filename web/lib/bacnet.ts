@@ -18,13 +18,14 @@ const UNITS: Record<string, [unit: string, scale: number, offset: number][]> = {
 /** How to get from the controller's unit to the measurement's, or undefined when a person has to say. */
 export function conversion(from: string, spec: MetricSpec | undefined): { scale: number; offset: number } | undefined {
   if (!spec) return undefined;
+  if (from === spec.unit) return { scale: 1, offset: 0 };
   if (spec.unit === "" && ["", "no-units"].includes(from)) return { scale: 1, offset: 0 };
   const match = UNITS[from]?.find(([unit]) => unit === spec.unit);
   return match && { scale: match[1], offset: match[2] };
 }
 
 export type Point = { ref: string; label: string; metric: string; channel: string; scale: number; offset: number; asset_id: string | null };
-export type FoundPoint = { ref: string; name: string; description: string; unit: string; value: number | null; fault: boolean };
+export type FoundPoint = { ref: string; name: string; description: string; unit: string; value: number | null; fault: boolean; suggest?: string | null };
 export type FoundDevice = { instance: number; address: string; name?: string; vendor?: string; model?: string; firmware?: string; error?: string };
 export type Scan<R> = { id: string; created_at: string; finished_at: string | null; status: Check["status"]; error: string | null; detail: string | null; result: R | null };
 

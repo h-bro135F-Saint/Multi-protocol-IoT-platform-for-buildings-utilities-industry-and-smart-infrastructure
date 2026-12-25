@@ -8,14 +8,14 @@ from psycopg import Connection
 
 from adapters.common.envelope import DecodeError, NativeMessage, TelemetryEnvelope
 from adapters.registry import DeviceContext, decode, profiles
-from app import collectors, lorawan
+from app import collectors, external, lorawan
 from app.commands import note_report
 from app.config import settings
 from app.db import notify
 from app.engine import evaluate_readings
 from connectors.parse import CheckResult, LinkEvent, device_in_topic, parse
 
-Outcome = Literal["accepted", "duplicate", "rejected", "quarantined"]
+Outcome = Literal["accepted", "duplicate", "rejected", "quarantined", "noted"]
 
 
 def _text(payload: bytes) -> str:
@@ -59,13 +59,17 @@ def _unreadable(conn: Connection, topic: str, payload: bytes, reason: str, now: 
     via = access["external_id"] if access else named and named[1]
     if not device or (via and via != device["gateway_external_id"]):
         return quarantine(conn, topic, payload, reason)
+    return _damaged(conn, device, topic, payload, reason, now)
+
+
+def _damaged(conn: Connection, device: dict, topic: str, payload: bytes, reason: str, now: datetime) -> Outcome:
     event_id = "unreadable:" + hashlib.sha256(payload).hexdigest()
     raw = _record(conn, device, topic, payload, event_id, now, now, reason)
     notify(conn, device["tenant_id"], "telemetry")
     return "duplicate" if raw["duplicate_count"] else "rejected"
 
 
-def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = None) -> Outcome:
+def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = None, retained: bool = False) -> Outcome:
     """Runs inside the caller's transaction, so a message is stored completely or not at all."""
     now = now or datetime.now(UTC)
     access = None
@@ -74,10 +78,21 @@ def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = 
         access = collectors.access_of(conn, topic.split("/")[1])
         if not access:
             return quarantine(conn, topic, payload, "this collector's access is unknown or was replaced")
-    try:
-        native = parse(topic, payload)
-    except DecodeError as exc:
-        return _unreadable(conn, topic, payload, str(exc), now, access)
+    if topic.startswith("from-device/"):
+        try:
+            found = external.receive(conn, topic, payload, retained, now)
+        except external.Unknown as exc:
+            return quarantine(conn, topic, payload, str(exc))
+        if not found:
+            return "noted"
+        external_id, native = found
+        if isinstance(native, DecodeError):
+            return _damaged(conn, _find_device(conn, external_id), topic, payload, str(native), now)
+    else:
+        try:
+            native = parse(topic, payload)
+        except DecodeError as exc:
+            return _unreadable(conn, topic, payload, str(exc), now, access)
 
     if isinstance(native, CheckResult):
         collectors.note_check(conn, access, native.body)
@@ -98,7 +113,7 @@ def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = 
     if not device:
         return quarantine(conn, topic, payload, "device is not registered")
     if native.gateway_id and native.gateway_id != device["gateway_external_id"]:
-        return quarantine(conn, topic, payload, "device is not linked to this site collector")
+        return quarantine(conn, topic, payload, "device is not linked to this gateway")
 
     metrics, error = [], None
     points = conn.execute(collectors.POINTS_SQL, [device["id"]]).fetchall()

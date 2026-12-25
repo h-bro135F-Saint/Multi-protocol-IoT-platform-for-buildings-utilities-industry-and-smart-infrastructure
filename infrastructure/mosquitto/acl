@@ -1,7 +1,6 @@
-# The simulator stands in for gateways and devices. On the LoRaWAN side it acts only as gateways: what the platform
+# The simulator uses this login only for its LoRaWAN gateways: what the platform
 # reads about a LoRaWAN device comes from ChirpStack.
 user simulator
-topic write devices/#
 topic write eu868/gateway/+/event/#
 topic write eu868/gateway/+/state/#
 topic read eu868/gateway/+/command/#
@@ -20,12 +19,6 @@ topic read collector/+/status
 topic read collector/+/check
 topic write collector/+/config
 topic write collector/+/request
-topic read devices/#
+topic read from-device/#
+topic write to-device/#
 topic read eu868/gateway/+/event/stats
-
-# Site collectors. %u is the name in the collector's own certificate, so each one reaches only its own topics.
-pattern write collector/%u/data/+
-pattern write collector/%u/status
-pattern write collector/%u/check
-pattern read collector/%u/config
-pattern read collector/%u/request

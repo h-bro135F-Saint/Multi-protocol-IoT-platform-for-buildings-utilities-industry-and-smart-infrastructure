@@ -1,0 +1,8 @@
+# SIMULATED PROFILE.
+# What it moves, a damper or a valve, depends on the installation, so its points are found and mapped in the platform.
+model: hvac_actuator_control
+version: 1
+protocol: bacnet
+decoder: points
+headline: [damper_position_pct, valve_position_pct]
+points: []

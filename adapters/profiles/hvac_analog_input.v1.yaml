@@ -1,0 +1,9 @@
+# SIMULATED PROFILE.
+# What is wired to each channel depends on the installation, so the channels are found and mapped in the platform.
+# A 4 to 20 mA or 0 to 10 V input gets its meaning from the factor and offset of its point.
+model: hvac_analog_input
+version: 1
+protocol: bacnet
+decoder: points
+headline: [temperature_c, signal_v, signal_ma]
+points: []

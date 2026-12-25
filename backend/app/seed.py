@@ -7,6 +7,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from adapters import support
 from adapters.registry import profiles
 from app.auth import hasher
 from app.catalogue import FAMILIES, OTHER
@@ -25,6 +26,10 @@ ASSETS = {
     "tank": ("tank", "Domestic water tank", "خزان المياه"),
     "chiller": ("chiller", "Chiller 1", "المبرد 1"), "ahu": ("ahu", "Air handling unit 1", "وحدة مناولة الهواء 1"),
     "meeting": ("room", "Meeting room", "غرفة الاجتماعات"), "pole": ("streetlight", "Car park pole 1", "عمود المواقف 1"),
+    "kiosk": ("shop", "Coffee kiosk", "كشك القهوة"), "garden": ("garden", "Garden", "الحديقة"),
+    "server": ("room", "Server room", "غرفة الخوادم"), "lobby": ("room", "Lobby", "الردهة"),
+    "office": ("room", "Open office", "المكتب المفتوح"), "gate": ("streetlight", "Main gate pole", "عمود البوابة الرئيسية"),
+    "truck": ("vehicle", "Collection truck 1", "شاحنة الجمع 1"),
     "bin": ("bin", "Loading bay bin", "حاوية منطقة التحميل"),
 }
 TANK_STEPS = [{"en": "Check the inlet valve", "ar": "افحص صمام الدخول"},
@@ -34,19 +39,17 @@ USERS = [("admin", "Demo admin"), ("operator", "Demo operator"), ("technician", 
 
 
 def catalogue(db) -> None:
-    ready = {model for model, _ in profiles()}
     for f_pos, (family, en, ar, models) in enumerate([*FAMILIES, OTHER]):
         db.execute("""INSERT INTO device_families VALUES (%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
                       SET position=excluded.position, name_en=excluded.name_en, name_ar=excluded.name_ar""",
                    [family, f_pos, en, ar])
-        for m_pos, (key, m_en, m_ar, protocols, note) in enumerate(models):
+        for m_pos, (key, m_en, m_ar) in enumerate(models):
             db.execute(
-                """INSERT INTO device_models VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
+                """INSERT INTO device_models (key, family_key, position, name_en, name_ar, listed_protocols, status)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
                    SET family_key=excluded.family_key, position=excluded.position, name_en=excluded.name_en,
-                     name_ar=excluded.name_ar, listed_protocols=excluded.listed_protocols, note=excluded.note,
-                     status=CASE WHEN device_models.status='certified' THEN 'certified' ELSE excluded.status END""",
-                [key, family, m_pos, m_en, m_ar, protocols, note,
-                 "generic" if family == "other" else "simulated" if key in ready else "awaiting_datasheet"])
+                     name_ar=excluded.name_ar, listed_protocols=excluded.listed_protocols, status=excluded.status""",
+                [key, family, m_pos, m_en, m_ar, support.entry(key).get("interfaces", ["MQTT"]), support.status(key)])
     for (model, version), definition in profiles().items():
         stored = db.execute("SELECT definition FROM device_profiles WHERE model_key=%s AND version=%s",
                             [model, version]).fetchone()

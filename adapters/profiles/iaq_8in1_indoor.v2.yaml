@@ -1,0 +1,19 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+# Version 1 had light where the product page lists ozone.
+model: iaq_8in1_indoor
+version: 2
+protocol: lorawan
+decoder: bytes
+f_port: 4
+length: 16
+headline: [co2_ppm, pm2_5_ug_m3]
+fields:
+  - {offset: 0, type: u16, metric: co2_ppm, missing: 0xFFFF}
+  - {offset: 2, type: i16, scale: 0.1, metric: temperature_c, missing: 0x7FFF}
+  - {offset: 4, type: u16, scale: 0.1, metric: humidity_pct, missing: 0xFFFF}
+  - {offset: 6, type: u16, scale: 0.1, metric: pm1_ug_m3, missing: 0xFFFF}
+  - {offset: 8, type: u16, scale: 0.1, metric: pm2_5_ug_m3, missing: 0xFFFF}
+  - {offset: 10, type: u16, scale: 0.1, metric: pm10_ug_m3, missing: 0xFFFF}
+  - {offset: 12, type: u16, metric: tvoc_ppb, missing: 0xFFFF}
+  - {offset: 14, type: u16, metric: o3_ppb, missing: 0xFFFF}

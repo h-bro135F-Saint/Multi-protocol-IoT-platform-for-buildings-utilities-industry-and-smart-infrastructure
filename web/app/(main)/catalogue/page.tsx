@@ -1,30 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import { MODEL_TONES } from "@/lib/labels";
 import type { Family, Model } from "@/lib/types";
 
-const TONES = { awaiting_datasheet: "off", simulated: "warning", certified: "good", generic: "off" } as const;
-
 export default function CataloguePage() {
-  const { t, pick } = useI18n();
+  const { t, pick, number } = useI18n();
   const families = useApi<Family[]>("device-families");
   const models = useApi<Model[]>("device-models");
   if (!families.data || !models.data) return <Pending error={families.error ?? models.error} />;
+  const listed = models.data.filter((m) => m.status !== "generic");
+  const certified = listed.filter((m) => m.status === "certified").length;
   return (
     <>
-      <div><h1>{t.nav.catalogue}</h1><p className="soft">{t.catalogueIntro}</p></div>
+      <div><h1>{t.nav.catalogue}</h1><p className="soft">{t.catalogueIntro(number(listed.length), number(certified))}</p></div>
       {families.data.map((f) => (
         <section className="panel" key={f.key}>
           <h2>{pick(f, "name")}</h2>
           <div className="scroll"><table>
-            <thead><tr><th style={{ width: "50%" }}>{t.model}</th><th style={{ width: "25%" }}>{t.listedInterfaces}</th><th>{t.status}</th></tr></thead>
+            <thead><tr><th style={{ width: "45%" }}>{t.model}</th><th style={{ width: "30%" }}>{t.listedInterfaces}</th><th>{t.status}</th></tr></thead>
             <tbody>{models.data!.filter((m) => m.family_key === f.key).map((m) => (
               <tr key={m.key}>
-                <td>{pick(m, "name")}{m.note && <div className="soft small">{m.note.startsWith("Public") ? t.doubt : t.vendorApi}</div>}</td>
-                <td>{m.listed_protocols.length ? <bdi>{m.listed_protocols.join(", ")}</bdi> : <span className="soft">{t.notListed}</span>}</td>
-                <td><Status tone={TONES[m.status]}>{t.modelStatus[m.status]}</Status></td>
+                <td><Link href={`/catalogue/${m.key}`}>{pick(m, "name")}</Link></td>
+                <td><bdi>{m.listed_protocols.join(", ")}</bdi></td>
+                <td><Status tone={MODEL_TONES[m.status]}>{t.modelStatus[m.status]}</Status></td>
               </tr>
             ))}</tbody>
           </table></div>

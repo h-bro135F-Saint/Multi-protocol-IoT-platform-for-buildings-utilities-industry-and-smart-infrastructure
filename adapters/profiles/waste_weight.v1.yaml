@@ -1,0 +1,12 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: waste_weight
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 19
+length: 3
+headline: [weight_kg, battery_pct]
+fields:
+  - {offset: 0, type: i16, scale: 0.02, metric: weight_kg, missing: 0x7FFF}
+  - {offset: 2, type: u8, metric: battery_pct, missing: 0xFF}

@@ -1,0 +1,19 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: iaq_7in1_outdoor
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 17
+length: 15
+headline: [pm2_5_ug_m3, pm10_ug_m3]
+fields:
+  - {offset: 0, type: u16, scale: 0.1, metric: pm2_5_ug_m3, missing: 0xFFFF}
+  - {offset: 2, type: u16, scale: 0.1, metric: pm10_ug_m3, missing: 0xFFFF}
+  - {offset: 4, type: u16, metric: no2_ppb, missing: 0xFFFF}
+  - {offset: 6, type: u16, metric: o3_ppb, missing: 0xFFFF}
+  - {offset: 8, type: u16, scale: 0.01, metric: co_ppm, missing: 0xFFFF}
+  - {offset: 10, type: i16, scale: 0.1, metric: temperature_c, missing: 0x7FFF}
+  - {offset: 12, type: u16, scale: 0.1, metric: humidity_pct, missing: 0xFFFF}
+  - {offset: 14, type: u8, metric: battery_pct, missing: 0xFF}
+device_class: A

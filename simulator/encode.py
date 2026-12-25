@@ -9,6 +9,7 @@ from datetime import datetime
 
 from adapters.registry import SLOT_FORMATS, WIDTH, metric_dictionary, profiles, register_reads
 from simulator.modbus import registers
+from simulator.physics import raw
 
 
 def field_bytes(spec: dict, value: float | None) -> bytes:
@@ -107,7 +108,7 @@ def message(device: dict, values: dict, at: datetime, gateway: str, access: str 
                   for r in register_reads(profile)]
         return f"collector/{access}/data/{ext}", base | {"endpoint": device["wire"][0], "blocks": blocks}
     if profile["protocol"] == "bacnet":
-        points = [{"ref": p["ref"], "value": values[p["metric"]]} for p in device["points"]]
+        points = [{"ref": p["ref"], "value": raw(device, p, values)} for p in device["points"]]
         return f"collector/{access}/data/{ext}", base | {"endpoint": device["wire"][0], "points": points}
     # The site gateway's own report. Only history uses this: live, the collector sends it.
     return f"collector/{access}/status", base | {

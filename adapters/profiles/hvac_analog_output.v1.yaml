@@ -1,0 +1,9 @@
+# SIMULATED PROFILE.
+# What is wired to each channel depends on the installation, so the channels are found and mapped in the platform.
+# Reading only. Nothing here changes an output.
+model: hvac_analog_output
+version: 1
+protocol: bacnet
+decoder: points
+headline: [output_level_pct]
+points: []

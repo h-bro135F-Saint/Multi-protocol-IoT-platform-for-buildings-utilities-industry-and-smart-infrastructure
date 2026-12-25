@@ -1,0 +1,225 @@
+# What is known about each catalogue model, what is missing, and the proof behind any claim of support.
+# Read by adapters/support.py. docs/support-matrix.md and docs/commissioning.md are written from this file and guides.yaml:
+#   PYTHONPATH=.:backend uv run python -m app.docs
+#
+# interfaces: as printed on the model's public page. Not confirmed until the exact datasheet arrives.
+# evidence:   add an entry only when it exists, with a date and where it is kept. A model becomes "certified" by itself when
+#             all ten checks of the definition of done (master plan, section 13) are done. Example:
+#   evidence:
+#     identity: "SKU X-100, hardware B, firmware 2.4, read from the unit on 2027-01-15"
+#     documents: "docs/vendor/x-100-datasheet-r3.pdf"
+site: https://saudi.matrixinfi.com/products/
+
+documents:
+  manual: {en: "Datasheet and installation manual for the exact model number and firmware", ar: "ورقة المواصفات ودليل التركيب لرقم الطراز والبرنامج الثابت بالتحديد"}
+  payload: {en: "LoRaWAN payload document with sample messages and device class", ar: "وثيقة بيانات LoRaWAN مع رسائل نموذجية وفئة الجهاز"}
+  registers: {en: "Modbus register map: addresses, types, word order, scale and which can be written", ar: "خريطة سجلات Modbus: العناوين والأنواع وترتيب الكلمات والمعامل وما يمكن الكتابة فيه"}
+  objects: {en: "BACnet object list and PICS (the maker's statement of supported services)", ar: "قائمة كائنات BACnet ووثيقة PICS للخدمات المدعومة"}
+  mqtt: {en: "MQTT topics, message format and login method", ar: "مواضيع MQTT وتنسيق الرسائل وطريقة تسجيل الدخول"}
+  gateway_api: {en: "Local API: device list, health, settings and access rights", ar: "الواجهة البرمجية المحلية: قائمة الأجهزة والحالة والإعدادات وصلاحيات الوصول"}
+  commands: {en: "Command document: format, allowed range and how the device confirms", ar: "وثيقة الأوامر: التنسيق والنطاق المسموح وكيف يؤكد الجهاز التنفيذ"}
+  radio: {en: "Saudi type approval and the radio plan it covers", ar: "شهادة اعتماد الأجهزة اللاسلكية في السعودية وخطة الترددات المشمولة"}
+  test_device: {en: "A test unit with known good readings", ar: "جهاز للاختبار مع قراءات صحيحة معروفة"}
+
+# Every model also needs manual and test_device; those two are not repeated below.
+models:
+  energy_single_phase_din:
+    page: single-phase-din-rail-energy-meter
+    interfaces: [Modbus RTU]
+    needs: [registers]
+  energy_three_phase_din:
+    page: three-phase-lorawan-din-rail-energy-meter
+    interfaces: [LoRaWAN class C]
+    needs: [payload, radio]
+    questions:
+      - {en: "Which radio plan does the Saudi version use? The page lists EU868 and AS923.", ar: "ما خطة الترددات في النسخة السعودية؟ الصفحة تذكر EU868 وAS923."}
+  energy_single_phase_wall:
+    page: single-phase-wall-mount-energy-meter
+    interfaces: [Modbus, LoRaWAN]
+    needs: [registers, payload, radio]
+    questions:
+      - {en: "Is it Modbus, LoRaWAN, or two versions? The page names both. The simulated one uses Modbus.", ar: "هل هو Modbus أم LoRaWAN أم نسختان؟ الصفحة تذكر الاثنين، والمحاكاة تستخدم Modbus."}
+  energy_three_phase_wall:
+    page: three-phase-lorawan-wall-mount-energy-meter
+    interfaces: [LoRaWAN]
+    needs: [payload, radio]
+  energy_three_phase_panel:
+    page: three-phase-lorawan-panel-meter
+    interfaces: [LoRaWAN]
+    needs: [payload, radio]
+    questions:
+      - {en: "Which current transformers does it need, and is the ratio set in the meter? The page does not say.", ar: "ما محولات التيار المطلوبة، وهل تُضبط النسبة في العداد؟ الصفحة لا تذكر ذلك."}
+  water_level_lorawan:
+    page: water-level-lorawan-sensor
+    interfaces: [LoRaWAN class A]
+    needs: [payload, radio]
+  water_meter_battery:
+    page: battery-operated-water-meter
+    interfaces: [LoRaWAN]
+    needs: [payload, radio]
+  water_meter_12v:
+    page: 12vdc-powered-water-meter
+    interfaces: [Modbus, LoRaWAN, NB-IoT]
+    needs: [registers, payload, radio]
+    questions:
+      - {en: "Which interface does it have? The label says Modbus and the specification says LoRaWAN and NB-IoT. The simulated one uses Modbus.", ar: "ما واجهته الفعلية؟ العلامة تقول Modbus والمواصفات تقول LoRaWAN وNB-IoT، والمحاكاة تستخدم Modbus."}
+  leak_detector:
+    page: water-leak-detection-lorawan-device
+    interfaces: [LoRaWAN class A]
+    needs: [payload, radio]
+    questions:
+      - {en: "Does it report a cut cable separately from a leak, and how often does it send when dry?", ar: "هل يبلّغ عن قطع الكابل بشكل منفصل عن التسرب، وكم مرة يرسل عندما يكون جافاً؟"}
+  thermostat_touchscreen:
+    page: touchscreen-lorawan-smart-thermostat
+    interfaces: [LoRaWAN]
+    needs: [payload, commands, radio]
+    questions:
+      - {en: "Which LoRaWAN class is it? It has mains power, so it may take commands at once. The simulated one listens only after it sends.", ar: "ما فئة LoRaWAN؟ يعمل بالكهرباء فقد يستقبل الأوامر فوراً، أما المحاكاة فتستمع بعد الإرسال فقط."}
+  thermostat_button:
+    page: button-press-lorawan-thermostat
+    interfaces: [LoRaWAN class A]
+    needs: [payload, commands, radio]
+    questions:
+      - {en: "Can the setpoint be changed remotely at all? The page does not say.", ar: "هل يمكن تغيير درجة الضبط عن بُعد أصلاً؟ الصفحة لا تذكر ذلك."}
+  iaq_3in1:
+    page: 3-in-1-indoor-air-quality-sensor
+    interfaces: [LoRaWAN 868 MHz, Modbus RTU]
+    needs: [payload, registers, radio]
+    questions:
+      - {en: "Is it LoRaWAN, Modbus, or two versions? The label says LoRaWAN and the specification lists both. The simulated one uses LoRaWAN.", ar: "هل هو LoRaWAN أم Modbus أم نسختان؟ العلامة تقول LoRaWAN والمواصفات تذكر الاثنين، والمحاكاة تستخدم LoRaWAN."}
+  iaq_7in1_indoor:
+    page: 7-in-1-indoor-air-quality-sensor
+    interfaces: [Modbus RTU, Wi-Fi]
+    needs: [registers]
+    questions:
+      - {en: "It is powered by USB-C: where does the Modbus line connect, and what does it send over Wi-Fi?", ar: "يعمل عبر USB-C، فأين يوصل خط Modbus، وماذا يرسل عبر Wi-Fi؟"}
+  iaq_8in1_indoor:
+    page: 8-in-1-indoor-lorawan-air-quality-sensor
+    interfaces: [LoRaWAN class A]
+    needs: [payload, radio]
+  iaq_7in1_outdoor:
+    page: 7-in-1-outdoor-lorawan-air-quality-sensor
+    interfaces: [LoRaWAN class A]
+    needs: [payload, radio]
+    questions:
+      - {en: "Does it measure noise? The description mentions it but the list of sensors does not.", ar: "هل يقيس الضوضاء؟ الوصف يذكرها لكن قائمة الحساسات لا تذكرها."}
+      - {en: "Is it sold with a calibration certificate?", ar: "هل يباع مع شهادة معايرة؟"}
+  hvac_edge_controller_mai_2026:
+    page: edge-controllers
+    interfaces: [BACnet IP, BACnet MS/TP, Modbus RTU, Modbus TCP, MQTT]
+    needs: [objects, registers, mqtt]
+  hvac_motorized_valve:
+    page: motorized-valve
+    interfaces: [Modbus (optional)]
+    needs: [registers]
+    questions:
+      - {en: "Does the Modbus version report the measured position or only the requested one?", ar: "هل ترسل نسخة Modbus الموضع المقاس أم الموضع المطلوب فقط؟"}
+  hvac_duct_temp_humidity:
+    page: duct-temp-humidity-sensor-lorawan
+    interfaces: [LoRaWAN]
+    needs: [payload, radio]
+  hvac_duct_co2:
+    page: duct-co2-sensor
+    interfaces: [Modbus RTU, 0-10 V]
+    needs: [registers]
+  hvac_differential_pressure:
+    page: differential-pressure-sensor
+    interfaces: [Modbus, 4-20 mA, 0-10 V]
+    needs: [registers]
+    questions:
+      - {en: "The range can be selected: is it set by a switch, and does the register follow it?", ar: "النطاق قابل للاختيار، فهل يُضبط بمفتاح، وهل يتبعه السجل؟"}
+  hvac_actuator_control:
+    page: actuator-control
+    interfaces: [BACnet MS/TP, Modbus RTU]
+    needs: [objects, registers, commands]
+  hvac_air_velocity:
+    page: air-velocity-sensor
+    interfaces: [Modbus, 4-20 mA, 0-10 V]
+    needs: [registers]
+  hvac_digital_input:
+    page: digital-input-device
+    interfaces: [BACnet MS/TP, Modbus RTU]
+    needs: [objects, registers]
+  hvac_digital_output:
+    page: digital-output-device
+    interfaces: [BACnet MS/TP, Modbus RTU]
+    needs: [objects, registers, commands]
+    questions:
+      - {en: "What state do the relays take when the connection or the power is lost?", ar: "ما حالة المرحّلات عند انقطاع الاتصال أو الكهرباء؟"}
+  hvac_analog_input:
+    page: analog-input-device
+    interfaces: [BACnet MS/TP, Modbus RTU]
+    needs: [objects, registers]
+  hvac_analog_output:
+    page: analog-output-device
+    interfaces: [BACnet MS/TP, Modbus RTU]
+    needs: [objects, registers, commands]
+    questions:
+      - {en: "What level do the outputs take when the connection or the power is lost?", ar: "ما مستوى المخارج عند انقطاع الاتصال أو الكهرباء؟"}
+  converter_bacnet_to_mqtt:
+    page: bacnet-to-mqtt-convertor
+    interfaces: [BACnet IP, BACnet MS/TP, MQTT 3.1.1, MQTT 5]
+    needs: [mqtt]
+  converter_mqtt_to_bacnet:
+    page: mqtt-to-bacnet-convertor
+    interfaces: [MQTT 3.1.1, MQTT 5, BACnet IP]
+    needs: [mqtt, objects]
+  converter_modbus_to_lorawan:
+    page: modbus-to-lorawan-convertor
+    interfaces: [Modbus RTU, Modbus TCP, LoRaWAN class C]
+    needs: [payload, radio]
+    questions:
+      - {en: "How does it pack 200 registers into LoRaWAN messages, and how is a meter that does not answer reported?", ar: "كيف يوزّع 200 سجل على رسائل LoRaWAN، وكيف يبلّغ عن عداد لا يستجيب؟"}
+  gateway_lorawan_outdoor:
+    page: lorawan-gateway
+    interfaces: [LoRaWAN, 4G LTE, Ethernet]
+    needs: [gateway_api, radio]
+    questions:
+      - {en: "Which packet forwarder does it run, and does it support a secure connection to our own network server?", ar: "ما برنامج تمرير الحزم فيه، وهل يدعم اتصالاً آمناً بخادم الشبكة الخاص بنا؟"}
+  gateway_rf:
+    page: rf-gateway
+    interfaces: [Zigbee 3.0, Z-Wave Plus, Sub-GHz]
+    needs: [gateway_api, mqtt, radio]
+    questions:
+      - {en: "What does it send, and in what format? The simulated one uses the published Zigbee2MQTT format, which this gateway may not use.", ar: "ماذا يرسل وبأي تنسيق؟ المحاكاة تستخدم تنسيق Zigbee2MQTT المنشور، وقد لا تستخدمه هذه البوابة."}
+      - {en: "Which Z-Wave region is it made for?", ar: "لأي منطقة Z-Wave صُنعت؟"}
+  gateway_iot_industrial:
+    page: iot-gateway
+    interfaces: [Modbus, BACnet, MQTT, OPC UA]
+    needs: [gateway_api]
+    questions:
+      - {en: "Can it run Docker containers? Our site collector needs that.", ar: "هل يمكنه تشغيل حاويات Docker؟ يحتاجها جامع البيانات لدينا."}
+  streetlight_single_pole:
+    page: single-pole-lorawan-controller
+    interfaces: [LoRaWAN]
+    needs: [payload, commands, radio]
+    questions:
+      - {en: "What does the lamp do when it hears nothing from the network?", ar: "ماذا يفعل المصباح إذا لم يصله شيء من الشبكة؟"}
+  streetlight_double_pole:
+    page: double-pole-lorawan-controller
+    interfaces: [LoRaWAN]
+    needs: [payload, commands, radio]
+    questions:
+      - {en: "What do the lamps do when they hear nothing from the network?", ar: "ماذا تفعل المصابيح إذا لم يصلها شيء من الشبكة؟"}
+  waste_level:
+    page: waste-level-sensor
+    interfaces: [LoRaWAN class A]
+    needs: [payload, radio]
+  waste_weight:
+    page: waste-weight-sensor
+    interfaces: [LoRaWAN, Modbus]
+    needs: [payload, registers, radio]
+    questions:
+      - {en: "Does it send kilograms or raw counts? The page lists both. How is it zeroed with an empty bin?", ar: "هل يرسل بالكيلوغرام أم قيماً خاماً؟ الصفحة تذكر الاثنين. وكيف يُصفَّر مع حاوية فارغة؟"}
+  waste_proxy:
+    page: waste-proxy-sensor
+    interfaces: [LoRaWAN]
+    needs: [payload, radio]
+    questions:
+      - {en: "It stores 1000 events: does it send each one, or a count?", ar: "يخزّن 1000 حدث، فهل يرسل كل حدث أم العدد فقط؟"}
+  waste_gps:
+    page: waste-gps-device
+    interfaces: [LoRaWAN, 4G LTE]
+    needs: [payload, radio]
+    questions:
+      - {en: "What does it send over 4G, and to which server?", ar: "ماذا يرسل عبر شبكة الجيل الرابع، وإلى أي خادم؟"}

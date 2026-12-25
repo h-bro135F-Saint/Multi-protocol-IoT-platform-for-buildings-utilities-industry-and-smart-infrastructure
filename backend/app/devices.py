@@ -11,6 +11,7 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
+from adapters import support
 from adapters.registry import (
     INSTALL_FIELDS,
     capabilities,
@@ -42,6 +43,9 @@ SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gatew
                     ORDER BY l.channel, l.metric)
                  FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest,
        to_jsonb(k) - 'device_id' AS link,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('external_id', r.old_external_id, 'until', r.replaced_at,
+                    'reason', r.reason) ORDER BY r.replaced_at)
+                 FROM device_replacements r WHERE r.device_id = d.id), '[]') AS earlier_units,
        to_jsonb(mb) - 'device_id' - 'tenant_id' || jsonb_build_object('connection', mc.name, 'transport', mc.transport) AS wire,
        coalesce((p.definition->>'collector')::boolean, false) AS collects,
        coalesce((p.definition->>'carries')::boolean, false) AS carries,
@@ -108,6 +112,13 @@ class DevicePatch(BaseModel):
     topic: str | None = Field(None, max_length=200)
 
 
+class Replacement(BaseModel):
+    external_id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")
+    join_eui: str = Field("0" * 16, pattern=r"^[0-9A-Fa-f]{16}$")
+    app_key: str | None = Field(None, pattern=r"^[0-9A-Fa-f]{32}$")
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class Point(BaseModel):
     """One value of a controller, converter or MQTT device, and what it measures here. value = raw * scale + offset"""
 
@@ -164,6 +175,23 @@ def models(session: Current, db: Db):
     return rows
 
 
+@router.get("/device-models/{key}")
+def model(key: str, session: Current, db: Db):
+    """What the model measures, how it is installed, and what is missing before it can be called supported."""
+    row = next((m for m in models(session, db) if m["key"] == key), None)
+    if not row:
+        raise HTTPException(404, "Not found")
+    known, profile = support.entry(key), support.newest(key)
+    if profile:
+        row |= {"measures": sorted(capabilities(profile)), "mapped": "points" in profile and not profile["points"],
+                "commands": [command_summary(c) for c in profile.get("commands", [])],
+                "guide": support.guide(key, row["family_key"])}
+    if known:
+        row |= {"page": support.page(key), "checks": support.checks(key), "questions": known.get("questions", []),
+                "missing": [support.documents()[d] for d in support.missing(key)]}
+    return row
+
+
 @router.get("/sites")
 def sites(session: Current, db: Db):
     return db.execute("SELECT id, name_en, name_ar, timezone FROM sites WHERE tenant_id = %s ORDER BY name_en",
@@ -201,6 +229,10 @@ def device(device_id: UUID, session: Current, db: Db):
     return _with_capabilities(db, [row])[0]
 
 
+def command_summary(command: dict) -> dict:
+    return {key: command.get(key) for key in ("kind", "metric", "channels", "options", "min", "max", "step")}
+
+
 def _with_capabilities(db, rows: list[dict]) -> list[dict]:
     """Adds each device's mapped points and the metrics it can report."""
     points: dict = {}
@@ -211,8 +243,7 @@ def _with_capabilities(db, rows: list[dict]) -> list[dict]:
         row["points"] = points.get(row["id"], [])
         profile = profiles()[(row["model_key"], row["profile_version"])]
         row["capabilities"] = sorted(capabilities(profile, row["points"]))
-        row["commands"] = [{key: c.get(key) for key in ("kind", "metric", "channels", "options", "min", "max", "step")}
-                           for c in profile.get("commands", [])]
+        row["commands"] = [command_summary(c) for c in profile.get("commands", [])]
         row["joins"] = uses_join(profile)
         row["mappable"] = "points" in profile
         row["headline"] = row["headline"] or list(dict.fromkeys(p["metric"] for p in row["points"]))[:2]
@@ -278,12 +309,7 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
     _check_gateway(db, values["gateway_device_id"], session.tenant_id, definition)
     _check_topic(values["gateway_device_id"], body.topic, definition)
     _check_install(definition, body.install)
-    if definition["protocol"] == "lorawan":
-        values["external_id"] = body.external_id.lower()
-        if not re.fullmatch(r"[0-9a-f]{16}", values["external_id"]):
-            raise HTTPException(422, "A LoRaWAN identifier has 16 characters, 0 to 9 and A to F")
-        if uses_join(definition) and not body.app_key:
-            raise HTTPException(422, "A LoRaWAN device needs its AppKey")
+    values["external_id"] = _identifier(body, definition)
     try:
         with db.transaction():
             row = insert_device(db, session.tenant_id, values, profile)
@@ -294,6 +320,16 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
         with _network_errors():
             register(session.tenant_id, values, definition)
     return device(row["id"], session, db)
+
+
+def _identifier(body: DeviceIn | Replacement, definition: dict) -> str:
+    if definition["protocol"] != "lorawan":
+        return body.external_id
+    if not re.fullmatch(r"[0-9a-fA-F]{16}", body.external_id):
+        raise HTTPException(422, "A LoRaWAN identifier has 16 characters, 0 to 9 and A to F")
+    if uses_join(definition) and not body.app_key:
+        raise HTTPException(422, "A LoRaWAN device needs its AppKey")
+    return body.external_id.lower()
 
 
 def _taken(exc: UniqueViolation) -> HTTPException:
@@ -332,6 +368,51 @@ def set_join_key(device_id: UUID, body: JoinKey, session: Manager, db: Db):
     with _network_errors():
         register(session.tenant_id, {**row, **body.model_dump()}, definition)
     audit(db, session.tenant_id, session.user_id, "device.join_key", device_id)
+
+
+@router.post("/devices/{device_id}/replace")
+def replace_device(device_id: UUID, body: Replacement, session: Manager, db: Db):
+    """A new unit takes the place of a broken one. The history, the asset, the points and the rules stay with the place.
+
+    When it was last heard stays too, so the new unit counts as silent until it really reports.
+    """
+    old = owned(db, "devices", device_id, session.tenant_id, lock=True)
+    before = profiles()[(old["model_key"], old["profile_version"])]
+    if before.get("collector"):
+        raise HTTPException(422, "Make a new connection file for the new computer instead")
+    # A new unit is taken to have the newest layout, unless that is read in another way altogether.
+    newest = support.newest(old["model_key"])
+    after = newest if (newest["protocol"], newest["decoder"]) == (before["protocol"], before["decoder"]) else before
+    identifier = _identifier(body, after)
+    if identifier == old["external_id"]:
+        raise HTTPException(422, "This is the identifier of the unit that is there now")
+    try:
+        with db.transaction():
+            db.execute("""UPDATE devices SET external_id = %s, profile_version = %s, control_enabled = false WHERE id = %s""",
+                       [identifier, after["version"], device_id])
+    except UniqueViolation as exc:
+        raise _taken(exc) from exc
+    db.execute("""INSERT INTO device_replacements (tenant_id, device_id, old_external_id, new_external_id, reason, replaced_by)
+                  VALUES (%s,%s,%s,%s,%s,%s)""",
+               [session.tenant_id, device_id, old["external_id"], identifier, body.reason.strip(), session.user_id])
+    db.execute("DELETE FROM lorawan_links WHERE device_id = %s", [device_id])
+    db.execute("UPDATE mqtt_logins SET revoked_at = now() WHERE device_id = %s AND revoked_at IS NULL", [device_id])
+    db.execute("""UPDATE device_commands SET status = CASE status WHEN 'pending' THEN 'expired' ELSE 'failed' END,
+                    error = CASE status WHEN 'sent' THEN 'no_answer' END, finished_at = now()
+                  WHERE device_id = %s AND status IN ('pending','sent')""", [device_id])
+    if "points" not in after:
+        gone = [r["metric"] for r in db.execute("DELETE FROM latest_device_state WHERE device_id = %s AND NOT metric = ANY(%s) "
+                                                "RETURNING metric", [device_id, list(capabilities(after))]).fetchall()]
+        for rule in db.execute("SELECT id FROM rules WHERE tenant_id = %s AND metric = ANY(%s)",
+                               [session.tenant_id, gone]).fetchall():
+            reset_rule(db, session.tenant_id, rule["id"], device_id)
+    audit(db, session.tenant_id, session.user_id, "device.replace", device_id,
+          {"old": old["external_id"], "new": identifier, "profile_version": after["version"]})
+    if after["protocol"] == "lorawan":
+        with _network_errors():
+            register(session.tenant_id, {**old, **body.model_dump(), "external_id": identifier}, after)
+            network().remove(old["external_id"], not uses_join(before))
+    return device(device_id, session, db)
 
 
 def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:

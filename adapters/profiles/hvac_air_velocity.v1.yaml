@@ -1,0 +1,13 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: hvac_air_velocity
+version: 1
+protocol: modbus
+decoder: registers
+unit_function: 4
+start: 20
+count: 2
+headline: [air_velocity_m_s, temperature_c]
+fields:
+  - {address: 20, type: u16, scale: 0.01, metric: air_velocity_m_s, missing: 0xFFFF}
+  - {address: 21, type: i16, scale: 0.1, metric: temperature_c, missing: 0x7FFF}

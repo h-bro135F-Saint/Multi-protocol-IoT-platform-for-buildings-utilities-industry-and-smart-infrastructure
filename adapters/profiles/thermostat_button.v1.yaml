@@ -1,0 +1,19 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: thermostat_button
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 15
+length: 6
+headline: [temperature_c, setpoint_c]
+fields:
+  - {offset: 0, type: i16, scale: 0.1, metric: temperature_c, missing: 0x7FFF}
+  - {offset: 2, type: u8, scale: 0.5, metric: setpoint_c}
+  - {offset: 3, type: u8, metric: hvac_mode}
+  - {offset: 4, type: u8, metric: running}
+  - {offset: 5, type: u8, metric: battery_pct, missing: 0xFF}
+# A battery device: it listens only just after it has sent something, so a command waits for its next message.
+device_class: A
+commands:
+  - {kind: setpoint, metric: setpoint_c, f_port: 15, opcode: 1, type: u8, scale: 0.5, min: 16, max: 30, step: 0.5}

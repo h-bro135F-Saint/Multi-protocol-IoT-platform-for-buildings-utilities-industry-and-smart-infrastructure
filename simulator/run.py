@@ -168,8 +168,8 @@ async def serve_site() -> None:
             continue
         units = {d["wire"][1]: modbus_unit(d) for d in meters if d["wire"][0] == c["name"]}
         await ModbusServer(units, c["transport"] == "rtu_tcp", fault_rate=0.02).start(c["port"])
-    controller = next(d for d in FLEET if profile_of(d["model_key"])["protocol"] == "bacnet")
-    await serve_bacnet(SITE_NETWORK, controller, SPARE_BACNET)
+    controller, *modules = (d for d in FLEET if profile_of(d["model_key"])["protocol"] == "bacnet")
+    await serve_bacnet(SITE_NETWORK, controller, SPARE_BACNET, modules)
 
 
 def main() -> None:

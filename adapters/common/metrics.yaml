@@ -66,3 +66,30 @@ leak_detected:          {unit: "",     min: 0,    max: 1,       kind: state,   e
 reverse_flow:           {unit: "",     min: 0,    max: 1,       kind: state,   en: Reverse flow,          ar: التدفق العكسي, states: {0: {en: "No", ar: لا}, 1: {en: "Yes", ar: نعم}}}
 readings_waiting:       {unit: "",     min: 0,    max: 1.0e+9,  kind: gauge,   en: Readings waiting to be sent, ar: قراءات بانتظار الإرسال}
 readings_dropped:       {unit: "",     min: 0,    max: 1.0e+12, kind: gauge,   en: Readings lost to a full buffer, ar: قراءات فُقدت لامتلاء الذاكرة}
+energy_export_kwh:      {unit: kWh,    min: 0,    max: 1.0e+9,  kind: counter, en: Energy exported,       ar: الطاقة المصدّرة}
+reactive_power_kvar:    {unit: kvar,   min: -5000, max: 5000,   kind: gauge,   en: Reactive power,        ar: القدرة غير الفعالة}
+reactive_energy_kvarh:  {unit: kvarh,  min: 0,    max: 1.0e+9,  kind: counter, en: Reactive energy,       ar: الطاقة غير الفعالة}
+demand_kw:              {unit: kW,     min: 0,    max: 5000,    kind: gauge,   en: Demand,                ar: الطلب على القدرة}
+thd_voltage_pct:        {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Voltage distortion (THD), ar: تشوه الجهد (THD)}
+thd_current_pct:        {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Current distortion (THD), ar: تشوه التيار (THD)}
+tamper_detected:        {unit: "",     min: 0,    max: 1,       kind: state,   en: Meter cover,           ar: غطاء العداد, states: {0: {en: Closed, ar: مغلق}, 1: {en: Opened, ar: مفتوح}}}
+sensor_cable_fault:     {unit: "",     min: 0,    max: 1,       kind: state,   en: Leak cable,            ar: كابل التسرب, states: {0: {en: OK, ar: سليم}, 1: {en: Broken or unplugged, ar: مقطوع أو مفصول}}}
+o3_ppb:                 {unit: ppb,    min: 0,    max: 10000,   kind: gauge,   en: Ozone,                 ar: الأوزون}
+no2_ppb:                {unit: ppb,    min: 0,    max: 10000,   kind: gauge,   en: Nitrogen dioxide,      ar: ثاني أكسيد النيتروجين}
+co_ppm:                 {unit: ppm,    min: 0,    max: 1000,    kind: gauge,   en: Carbon monoxide,       ar: أول أكسيد الكربون}
+sensor_warming_up:      {unit: "",     min: 0,    max: 1,       kind: state,   en: Sensor,                ar: الحساس, states: {0: {en: Ready, ar: جاهز}, 1: {en: Warming up, ar: قيد الإحماء}}}
+differential_pressure_pa: {unit: Pa,   min: -10000, max: 10000, kind: gauge,   en: Pressure difference,   ar: فرق الضغط}
+air_velocity_m_s:       {unit: m/s,    min: 0,    max: 50,      kind: gauge,   en: Air velocity,          ar: سرعة الهواء}
+contact_closed:         {unit: "",     min: 0,    max: 1,       kind: state,   en: Input contact,         ar: تلامس المدخل, states: {0: {en: Open, ar: مفتوح}, 1: {en: Closed, ar: مغلق}}}
+relay_on:               {unit: "",     min: 0,    max: 1,       kind: state,   en: Output relay,          ar: مرحّل المخرج, states: {0: {en: "Off", ar: متوقف}, 1: {en: "On", ar: يعمل}}}
+output_level_pct:       {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Output level,          ar: مستوى المخرج}
+signal_v:               {unit: V,      min: 0,    max: 12,      kind: gauge,   en: Input voltage,         ar: جهد المدخل}
+signal_ma:              {unit: mA,     min: 0,    max: 25,      kind: gauge,   en: Input current,         ar: تيار المدخل}
+lamp_energy_kwh:        {unit: kWh,    min: 0,    max: 1.0e+7,  kind: counter, en: Lamp energy,           ar: طاقة المصباح}
+weight_kg:              {unit: kg,     min: 0,    max: 5000,    kind: gauge,   en: Weight,                ar: الوزن}
+lid_open:               {unit: "",     min: 0,    max: 1,       kind: state,   en: Lid,                   ar: الغطاء, states: {0: {en: Closed, ar: مغلق}, 1: {en: Open, ar: مفتوح}}}
+lid_openings_total:     {unit: "",     min: 0,    max: 1.0e+9,  kind: counter, en: Lid openings,          ar: عدد مرات فتح الغطاء}
+latitude_deg:           {unit: °,      min: -90,  max: 90,      kind: gauge,   en: Latitude,              ar: خط العرض}
+longitude_deg:          {unit: °,      min: -180, max: 180,     kind: gauge,   en: Longitude,             ar: خط الطول}
+speed_km_h:             {unit: km/h,   min: 0,    max: 200,     kind: gauge,   en: Speed,                 ar: السرعة}
+gps_fix:                {unit: "",     min: 0,    max: 1,       kind: state,   en: Position,              ar: الموقع الجغرافي, states: {0: {en: Not found, ar: غير محدد}, 1: {en: Found, ar: محدد}}}

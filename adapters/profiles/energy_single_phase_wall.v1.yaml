@@ -1,0 +1,20 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+# The product page lists Modbus and LoRaWAN. This is the Modbus variant.
+model: energy_single_phase_wall
+version: 1
+protocol: modbus
+decoder: registers
+word_order: low_first
+unit_function: 3
+start: 256
+count: 8
+headline: [active_power_kw, energy_import_kwh]
+fields:
+  - {address: 256, type: u32, scale: 0.01, metric: energy_import_kwh}
+  - {address: 258, type: u16, scale: 0.1, metric: voltage_v}
+  - {address: 259, type: u16, scale: 0.01, metric: current_a}
+  - {address: 260, type: i16, scale: 0.001, metric: active_power_kw}
+  - {address: 261, type: i16, scale: 0.001, metric: power_factor}
+  - {address: 262, type: u16, scale: 0.01, metric: frequency_hz}
+  - {address: 263, type: u16, metric: tamper_detected}

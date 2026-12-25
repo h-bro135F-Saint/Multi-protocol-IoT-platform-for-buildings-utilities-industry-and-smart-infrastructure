@@ -1,7 +1,8 @@
 # IoT platform
 
 One backend, one database and one dashboard for every device, whatever protocol it speaks. It covers
-phases 1 and 2 of the master plan on simulated devices from all nine product families. It needs no hardware.
+phases 1 to 3 of the master plan on simulated devices from all nine product families. It needs no hardware.
+LoRaWAN devices go through a real network server, [ChirpStack](https://www.chirpstack.io), which starts with the rest.
 
 **Everything measured here is simulated.** The data layouts in `adapters/profiles/` were made up for the
 simulator. None of the 38 catalogue models is certified; that needs each manufacturer's datasheet and a test on
@@ -16,13 +17,16 @@ cp .env.example .env          # on Windows Command Prompt: copy .env.example .en
 docker compose up -d --build
 ```
 
+If you ran an earlier version, copy the new lines of `.env.example` into `.env` and run `docker compose down -v` once
+before starting. That deletes the old demo data.
+
 Open http://localhost:3000. The password for every demo user is `DEMO_PASSWORD` in `.env`
 (`demo-password` unless you changed it).
 
 | Email | What they can do |
 |---|---|
-| admin@demo.example | Everything, including adding devices, assets and alarm rules |
-| operator@demo.example | Acknowledge alarms, assign and work on work orders |
+| admin@demo.example | Everything, including adding devices, assets and alarm rules, and turning remote control on or off |
+| operator@demo.example | Acknowledge alarms, assign and work on work orders, send commands to devices |
 | technician@demo.example | Acknowledge alarms, work on and close work orders |
 | viewer@demo.example | Look only |
 | admin@farm.example | A second customer, who sees only their own tank |
@@ -44,16 +48,23 @@ It also skips, repeats and damages a few messages at random, and sends some impo
 
 ## Add a device yourself
 
-Three more simulated sensors are already sending, but the platform does not know them yet. Sign in as
+Three more simulated sensors are already asking to join, but nobody has registered them yet. Sign in as
 admin@demo.example, open Devices, choose Add device, and use one of these. Each reports every 10 seconds.
 
-| Model | Identifier | Measurements |
-|---|---|---|
-| Water level LoRaWAN sensor | `a84041000181c101` | Sensor height 2.5, level when full 2.0, capacity 20 |
-| Waste level sensor | `a84041000181c102` | Distance when empty 1.2, when full 0.2 |
-| 8-in-1 indoor air quality sensor | `a84041000181c103` | None |
+| Model | Identifier | AppKey (join key) | Measurements |
+|---|---|---|---|
+| Water level LoRaWAN sensor | `a84041000181c101` | `e1c9c210d2dc7a7096f6982c52d102a8` | Sensor height 2.5, level when full 2.0, capacity 20 |
+| Waste level sensor | `a84041000181c102` | `ea4d8476db1f210942b2469e47fa4c86` | Distance when empty 1.2, when full 0.2 |
+| 8-in-1 indoor air quality sensor | `a84041000181c103` | `77aa9846d37e24ab0a6bdfcfc31d9445` | None |
 
-Its first reading arrives within about 10 seconds. Then add a rule for it under Alarm rules.
+It joins the network and sends its first reading within about 15 seconds. The device's page shows each step. Type a wrong
+AppKey to see how that is reported and corrected. Then add a rule for it under Alarm rules.
+
+## Send a command
+
+Open the car park light controller or the meeting room thermostat and use Remote control. A command is reviewed before it
+is sent, and its row shows when the device confirmed it and what the device reports afterwards. A new device has
+remote control off until an administrator turns it on. Details: [LoRaWAN](docs/lorawan.md).
 
 ## Stop, reset, test
 
@@ -82,7 +93,8 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `backend/migrations/` | Database schema |
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
-| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md) |
+| `infrastructure/` | Settings for the message broker and ChirpStack |
+| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md) |
 
 ## License
 

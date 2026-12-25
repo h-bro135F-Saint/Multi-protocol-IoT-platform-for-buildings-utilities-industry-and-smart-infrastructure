@@ -20,6 +20,8 @@ def ctx(client, login):
     h = login()
 
     def call(method, path, status=200, headers=h, **body):
+        if (method, path) == ("POST", "devices"):
+            body.setdefault("app_key", "00" * 16)
         r = client.request(method, f"{V1}/{path}", json=body or None, headers=headers)
         assert r.status_code == status, (method, path, r.status_code, r.text)
         return r.json() if r.content else None
@@ -79,7 +81,7 @@ def test_moving_a_device_ends_the_old_assets_alarm(ctx, low_tank):
 def test_only_unused_things_can_be_deleted(ctx, low_tank):
     ctx("DELETE", f"devices/{low_tank['device']}", 409)
     ctx("DELETE", f"assets/{low_tank['asset']}", 409)
-    d = ctx("POST", "devices", 201, site_id=ctx.site, model_key="waste_level", external_id="typo",
+    d = ctx("POST", "devices", 201, site_id=ctx.site, model_key="waste_level", external_id="a84041000181e003",
             expected_interval_s=60, **NAMES)["id"]
     ctx("DELETE", f"devices/{d}", 204)
     ctx("GET", f"devices/{d}", 404)

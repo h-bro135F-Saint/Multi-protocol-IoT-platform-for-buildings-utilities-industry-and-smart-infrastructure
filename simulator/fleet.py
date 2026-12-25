@@ -1,7 +1,17 @@
 """The simulated devices: who they are and what they measure. Seeding and the simulator both read this."""
 
+import hashlib
+
 EDGE = "iot-gw-riyadh-01"
-GATEWAY = "gw-riyadh-01"
+GATEWAY = "0016c001ff10a001"
+FARM_GATEWAY = "0016c001ff10d001"
+JOIN_EUI = "a840410000000101"
+
+
+def app_key(eui: str) -> str:
+    """Join key of a simulated device. Published here on purpose: it protects nothing real."""
+    return hashlib.sha256(f"simulated {eui}".encode()).hexdigest()[:32]
+
 
 FLEET = [
     dict(external_id=GATEWAY, model_key="gateway_lorawan_outdoor", asset="roof", via=None,
@@ -27,7 +37,7 @@ FLEET = [
          name_en="Loading bay bin sensor", name_ar="حساس حاوية منطقة التحميل",
          install={"empty_distance_m": 1.5, "full_distance_m": 0.2}),
 ]
-# Already transmitting but not registered, so they can be added on screen. See the README.
+# Already trying to join but not registered, so they can be added on screen. The README lists their join keys.
 SPARE = [
     dict(external_id="a84041000181c101", model_key="water_level_lorawan",
          install={"sensor_height_m": 2.5, "full_level_m": 2.0, "capacity_m3": 20}),
@@ -35,7 +45,11 @@ SPARE = [
          install={"empty_distance_m": 1.2, "full_distance_m": 0.2}),
     dict(external_id="a84041000181c103", model_key="iaq_8in1_indoor", install={}),
 ]
-# A second customer, so tenant separation can be seen and tested.
-OTHER_TENANT = dict(external_id="a84041000181d001", model_key="water_level_lorawan", asset="tank", via=None,
-                    name_en="Farm tank sensor", name_ar="حساس خزان المزرعة",
-                    install={"sensor_height_m": 4.2, "full_level_m": 4.0, "capacity_m3": 100})
+# A second customer with its own gateway, so tenant separation can be seen and tested.
+OTHER_FLEET = [
+    dict(external_id=FARM_GATEWAY, model_key="gateway_lorawan_outdoor", asset="roof", via=None,
+         name_en="Farm LoRaWAN gateway", name_ar="بوابة LoRaWAN في المزرعة", install={}),
+    dict(external_id="a84041000181d001", model_key="water_level_lorawan", asset="tank", via=FARM_GATEWAY,
+         name_en="Farm tank sensor", name_ar="حساس خزان المزرعة",
+         install={"sensor_height_m": 4.2, "full_level_m": 4.0, "capacity_m3": 100}),
+]

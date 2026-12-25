@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     mqtt_username: str = ""
     mqtt_password: str = ""
 
+    # ChirpStack, the LoRaWAN network server. Empty means LoRaWAN devices cannot be registered or commanded.
+    chirpstack_url: str = ""
+    chirpstack_key_file: str = ""
+    lorawan_region: str = "EU868"
+    lorawan_region_config: str = "eu868"
+    demo_history_hours: int = 0
+
     # Readings older than this are stored as history but do not raise alarms.
     live_window_s: int = 900
     # Device clocks may run slightly ahead; anything further ahead is rejected.

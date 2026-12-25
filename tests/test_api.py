@@ -76,7 +76,7 @@ def test_other_tenant_sees_and_changes_nothing(client, login, incident):
     demo_site = client.get(f"{V1}/sites", headers=login()).json()[0]["id"]
     demo_tech = client.get(f"{V1}/technicians", headers=login()).json()[0]["id"]
     names = {"name_en": "x", "name_ar": "x"}
-    new_device = {**names, "model_key": "waste_level", "external_id": "steal-1", "expected_interval_s": 60}
+    new_device = {**names, "model_key": "waste_level", "external_id": "a84041000181e001", "expected_interval_s": 60}
     threshold = {**names, "kind": "threshold", "metric": "level_pct", "comparator": "lt", "threshold": 1,
                  "clear_threshold": 2, "severity": "info"}
     attempts = [
@@ -141,7 +141,7 @@ def test_register_device_and_link_asset(client, login):
     site = client.get(f"{V1}/sites", headers=h).json()[0]["id"]
     asset = client.post(f"{V1}/assets", headers=h, json={
         "site_id": site, "asset_type": "bin", "name_en": "Bin 2", "name_ar": "حاوية 2"}).json()["id"]
-    body = {"site_id": site, "model_key": "waste_level", "external_id": "bin-2", "name_en": "Bin 2", "name_ar": "حاوية 2",
+    body = {"site_id": site, "model_key": "waste_level", "external_id": "a84041000181e002", "app_key": "00" * 16, "name_en": "Bin 2", "name_ar": "حاوية 2",
             "install": {"empty_distance_m": 1, "full_distance_m": 0.1}, "expected_interval_s": 3600}
     created = client.post(f"{V1}/devices", json=body, headers=h)
     assert created.status_code == 201 and created.json()["online"] is False

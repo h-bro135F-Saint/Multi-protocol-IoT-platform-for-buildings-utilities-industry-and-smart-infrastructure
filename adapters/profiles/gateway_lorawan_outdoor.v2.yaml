@@ -1,0 +1,11 @@
+# The report every ChirpStack-compatible LoRaWAN gateway sends. This layout is ChirpStack's published one, not the
+# manufacturer's: what is still unknown is whether this gateway model can run a compatible packet forwarder.
+model: gateway_lorawan_outdoor
+version: 2
+protocol: lorawan
+decoder: json
+headline: [gateway_rx_good, gateway_tx_sent]
+fields:
+  - {path: rx_good,    metric: gateway_rx_good}
+  - {path: rx_damaged, metric: gateway_rx_damaged}
+  - {path: tx,         metric: gateway_tx_sent}

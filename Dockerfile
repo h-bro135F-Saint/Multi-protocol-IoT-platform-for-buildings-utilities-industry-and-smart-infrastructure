@@ -7,6 +7,6 @@ COPY adapters adapters
 COPY connectors connectors
 COPY simulator simulator
 COPY backend backend
-RUN useradd --system app && mkdir /state && chown app /state
+RUN useradd --system app
 USER app
 ENV PATH=/srv/.venv/bin:$PATH PYTHONPATH=/srv:/srv/backend PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

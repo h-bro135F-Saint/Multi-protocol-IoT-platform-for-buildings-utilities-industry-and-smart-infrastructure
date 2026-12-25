@@ -2,6 +2,8 @@
 
 Topics
   application/{app}/device/{devEui}/event/up   LoRaWAN uplink, in the shape ChirpStack v4 publishes
+  application/{app}/device/{devEui}/event/...  joins, link status, problems and command results from ChirpStack
+  {region}/gateway/{gatewayId}/event/stats     LoRaWAN gateway report, as ChirpStack's gateway bridge sends it
   edge/{edgeId}/modbus/{deviceId}              register snapshot from a site edge collector
   edge/{edgeId}/bacnet/{deviceId}              object values from a site edge collector
   devices/{deviceId}/telemetry                 device or gateway that speaks MQTT itself
@@ -10,13 +12,27 @@ Topics
 import base64
 import binascii
 import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from pydantic import ValidationError
+from chirpstack_api import gw
+from google.protobuf import json_format
+from google.protobuf.message import DecodeError as ProtobufError
 
 from adapters.common.envelope import DecodeError, NativeMessage
 
-SUBSCRIPTIONS = ["application/+/device/+/event/up", "edge/+/modbus/+", "edge/+/bacnet/+", "devices/+/telemetry"]
+SUBSCRIPTIONS = ["application/+/device/+/event/+", "+/gateway/+/event/stats", "edge/+/modbus/+", "edge/+/bacnet/+", "devices/+/telemetry"]
 MAX_PAYLOAD = 64 * 1024
+
+
+@dataclass(frozen=True)
+class LinkEvent:
+    """News about a LoRaWAN device that is not a reading."""
+
+    external_id: str
+    kind: str
+    at: datetime
+    body: dict
 
 
 def device_in_topic(topic: str) -> tuple[str, str | None] | None:
@@ -24,6 +40,8 @@ def device_in_topic(topic: str) -> tuple[str, str | None] | None:
     match topic.split("/"):
         case ["application", _, "device", device_id, "event", "up"] | ["devices", device_id, "telemetry"]:
             return device_id, None
+        case [_, "gateway", gateway_id, "event", "stats"]:
+            return gateway_id, None
         case ["edge", edge_id, "modbus" | "bacnet", device_id]:
             return device_id, edge_id
     return None
@@ -33,9 +51,12 @@ def _reject_constant(name: str):
     raise ValueError(f"{name} is not valid JSON")
 
 
-def parse(topic: str, payload: bytes) -> NativeMessage:
+def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent:
     if len(payload) > MAX_PAYLOAD:
         raise DecodeError("payload too large")
+    match topic.split("/"):
+        case [_, "gateway", gateway_id, "event", "stats"]:
+            return _gateway_stats(gateway_id, payload)
     try:
         body = json.loads(payload, parse_constant=_reject_constant)
     except (ValueError, RecursionError) as exc:
@@ -46,6 +67,10 @@ def parse(topic: str, payload: bytes) -> NativeMessage:
         match topic.split("/"):
             case ["application", _, "device", dev_eui, "event", "up"]:
                 return _lorawan(dev_eui, body)
+            case ["application", _, "device", dev_eui, "event", kind]:
+                _same_device(dev_eui, body)
+                at = datetime.fromisoformat(body["time"])
+                return LinkEvent(dev_eui, kind, at if at.tzinfo else at.replace(tzinfo=UTC), body)
             case ["edge", edge_id, ("modbus" | "bacnet") as protocol, device_id]:
                 return NativeMessage(protocol=protocol, external_id=device_id, event_id=body["event_id"],
                                      observed_at=body["observed_at"], payload=body, gateway_id=edge_id,
@@ -53,14 +78,41 @@ def parse(topic: str, payload: bytes) -> NativeMessage:
             case ["devices", device_id, "telemetry"]:
                 return NativeMessage(protocol="mqtt", external_id=device_id, event_id=body["event_id"],
                                      observed_at=body["observed_at"], payload=body)
-    except (KeyError, TypeError, AttributeError, ValidationError, binascii.Error) as exc:
+    except (KeyError, TypeError, ValueError, AttributeError, binascii.Error) as exc:
         raise DecodeError(f"message is missing or has invalid fields ({type(exc).__name__})") from exc
     raise DecodeError("unknown topic")
 
 
-def _lorawan(dev_eui: str, body: dict) -> NativeMessage:
+def _same_device(dev_eui: str, body: dict) -> None:
     if body["deviceInfo"]["devEui"] != dev_eui:
         raise DecodeError("devEui in payload does not match topic")
+
+
+def _gateway_stats(gateway_id: str, payload: bytes) -> NativeMessage:
+    """Real gateways send protobuf by default and JSON when set to; ChirpStack accepts both, so this does too."""
+    stats = gw.GatewayStats()
+    try:
+        if payload[:1] == b"{":
+            json_format.Parse(payload, stats, ignore_unknown_fields=True)
+        else:
+            stats.ParseFromString(payload)
+        if stats.gateway_id != gateway_id:
+            raise DecodeError("gateway in payload does not match topic")
+        if not stats.HasField("time"):
+            raise DecodeError("gateway report has no time")
+        at = stats.time.ToDatetime(tzinfo=UTC)
+    except (json_format.ParseError, ProtobufError, UnicodeDecodeError, ValueError, OverflowError) as exc:
+        if isinstance(exc, DecodeError):
+            raise
+        raise DecodeError("gateway report cannot be read") from exc
+    received, good = stats.rx_packets_received, stats.rx_packets_received_ok
+    return NativeMessage(protocol="lorawan", external_id=gateway_id, event_id=f"stats:{at.isoformat()}",
+                         observed_at=at, payload={"rx_good": good, "rx_damaged": max(0, received - good),
+                                                  "tx": stats.tx_packets_emitted})
+
+
+def _lorawan(dev_eui: str, body: dict) -> NativeMessage:
+    _same_device(dev_eui, body)
     rx = body.get("rxInfo") or []
     best = max(rx, key=lambda r: r["rssi"]) if rx else None
     link = {"signal_rssi_dbm": float(best["rssi"]), "signal_snr_db": float(best["snr"])} if best else {}

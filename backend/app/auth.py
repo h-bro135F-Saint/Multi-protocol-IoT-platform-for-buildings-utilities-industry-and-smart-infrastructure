@@ -61,6 +61,7 @@ def allow(*roles: str):
     return Depends(check)
 
 
+Admin = Annotated[Session, allow("admin")]
 Manager = Annotated[Session, allow("admin", "manager")]
 Operator = Annotated[Session, allow("admin", "manager", "operator")]
 Technician = Annotated[Session, allow("admin", "manager", "operator", "technician")]

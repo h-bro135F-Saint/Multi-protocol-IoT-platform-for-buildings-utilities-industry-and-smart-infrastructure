@@ -15,6 +15,7 @@ os.environ["DEMO_PASSWORD"] = "demo-password"
 from alembic import command
 from alembic.config import Config
 from app.main import app
+from app.network import NetworkUnavailable
 from app.seed import seed
 from fastapi.testclient import TestClient
 
@@ -38,12 +39,34 @@ def database():
 def db(database):
     """A connection that starts with no telemetry and whose work is rolled back after the test."""
     with psycopg.connect(database, row_factory=dict_row, options="-c timezone=UTC") as conn:
-        conn.execute("""TRUNCATE raw_events, quarantined_messages, telemetry_readings, latest_device_state,
+        conn.execute("""TRUNCATE device_commands, lorawan_links, raw_events, quarantined_messages, telemetry_readings, latest_device_state,
                         rule_states, alarm_events, alarms, work_order_notes, work_orders""")
         conn.execute("UPDATE devices SET last_seen_at = NULL")
         conn.execute("UPDATE tenants SET last_work_order = 0")
         yield conn
         conn.rollback()
+
+
+class FakeNetwork:
+    """Stands in for ChirpStack. The real one is exercised by the full stack; see docs/lorawan.md."""
+
+    def __init__(self):
+        self.calls, self.down = [], False
+
+    def __getattr__(self, name):
+        def record(*args):
+            if self.down:
+                raise NetworkUnavailable("down for the test")
+            self.calls.append((name, args))
+        return record
+
+
+@pytest.fixture(autouse=True)
+def lorawan_network(monkeypatch):
+    fake = FakeNetwork()
+    monkeypatch.setattr("app.devices.network", lambda: fake)
+    monkeypatch.setattr("app.commands.network", lambda: fake)
+    return fake
 
 
 @pytest.fixture(scope="session")

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { HistoryPanel } from "@/components/history";
 import { DeviceForm } from "@/components/device-form";
+import { CommandPanel } from "@/components/commands";
+import { LinkPanel } from "@/components/link";
 import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -37,7 +39,9 @@ export default function DevicePage() {
       {d.model_status === "simulated" && <p className="notice small">{t.simulatedNote}</p>}
       {device.error && <Pending error={device.error} />}
 
-      {!d.last_seen_at && <p className="notice">{t.waiting}</p>}
+      {!d.last_seen_at && !d.joins && <p className="notice">{t.waiting}</p>}
+
+      {d.joins && <LinkPanel device={d} gateway={gateway} canManage={!!canManage} />}
 
       <HistoryPanel device={d} metrics={metrics.data} rules={rules.data ?? []} />
 
@@ -67,6 +71,8 @@ export default function DevicePage() {
           </dl>
         </section>
       </div>
+
+      {d.commands.length > 0 && me && <CommandPanel device={d} metrics={metrics.data} role={me.role} onChange={device.reload} />}
 
       {canManage && <details className="panel"><summary>{t.editDevice}</summary><DeviceForm key={d.id} device={d} onSaved={device.reload} /></details>}
 

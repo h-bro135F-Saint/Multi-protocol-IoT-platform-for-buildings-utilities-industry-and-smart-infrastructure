@@ -1,0 +1,31 @@
+# ChirpStack, the LoRaWAN network server. Values starting with $ come from docker-compose.yml.
+[logging]
+level = "info"
+
+[postgresql]
+dsn = "postgres://chirpstack:$CHIRPSTACK_DB_PASSWORD@db/chirpstack?sslmode=disable"
+
+[redis]
+servers = ["redis://redis/"]
+
+[network]
+net_id = "000000"
+# The radio plan must match the devices, the gateway and the national rules. EU868 is used here only because the
+# simulated devices never transmit. The plan for a real installation has to be confirmed first; see docs/lorawan.md.
+enabled_regions = ["eu868"]
+
+[api]
+bind = "0.0.0.0:8080"
+secret = "$CHIRPSTACK_SECRET"
+
+[integration]
+enabled = ["mqtt"]
+
+[integration.mqtt]
+server = "tcp://mqtt:1883/"
+username = "chirpstack"
+password = "$MQTT_CHIRPSTACK_PASSWORD"
+client_id = "chirpstack-application"
+clean_session = false
+qos = 1
+json = true

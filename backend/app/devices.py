@@ -1,5 +1,8 @@
 """Catalogue, sites, assets and the device registry."""
 
+import logging
+import re
+from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
 
@@ -12,12 +15,14 @@ from adapters.registry import INSTALL_FIELDS, capabilities, install_error, metri
 from app.auth import Current, Db, Manager
 from app.db import audit
 from app.engine import reset_rule
+from app.network import NetworkUnavailable, network
 
 router = APIRouter(tags=["registry"])
+log = logging.getLogger("registry")
 
 DEVICE_SQL = """
 SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gateway_device_id, d.install,
-       d.expected_interval_s, d.last_seen_at, d.profile_version,
+       d.expected_interval_s, d.last_seen_at, d.profile_version, d.control_enabled,
        coalesce(d.last_seen_at > now() - make_interval(secs => 3 * d.expected_interval_s), false) AS online,
        m.key AS model_key, m.name_en AS model_en, m.name_ar AS model_ar, m.family_key, m.status AS model_status,
        p.protocol, p.definition->'headline' AS headline,
@@ -26,13 +31,15 @@ SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gatew
        coalesce((SELECT jsonb_agg(jsonb_build_object('metric', l.metric, 'channel', l.channel, 'value', l.value,
                     'unit', l.unit, 'quality', l.quality, 'observed_at', l.observed_at)
                     ORDER BY l.channel, l.metric)
-                 FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest
+                 FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest,
+       to_jsonb(k) - 'device_id' AS link
 FROM devices d
 JOIN device_models m ON m.key = d.model_key
 JOIN device_families f ON f.key = m.family_key
 JOIN device_profiles p ON p.model_key = d.model_key AND p.version = d.profile_version
 JOIN sites s ON s.id = d.site_id
 LEFT JOIN assets a ON a.id = d.asset_id
+LEFT JOIN lorawan_links k ON k.device_id = d.id
 WHERE d.tenant_id = %(tenant)s"""
 
 
@@ -54,6 +61,13 @@ class DeviceIn(BaseModel):
     name_ar: str = Field(min_length=1, max_length=200)
     install: dict[str, float] = {}
     expected_interval_s: int = Field(ge=1, le=7 * 86400)
+    join_eui: str = Field("0" * 16, pattern=r"^[0-9A-Fa-f]{16}$")
+    app_key: str | None = Field(None, pattern=r"^[0-9A-Fa-f]{32}$")
+
+
+class JoinKey(BaseModel):
+    join_eui: str = Field("0" * 16, pattern=r"^[0-9A-Fa-f]{16}$")
+    app_key: str = Field(pattern=r"^[0-9A-Fa-f]{32}$")
 
 
 class DevicePatch(BaseModel):
@@ -91,7 +105,8 @@ def families(session: Current, db: Db):
 
 @router.get("/device-models")
 def models(session: Current, db: Db):
-    rows = db.execute("""SELECT m.*, p.version AS profile_version, p.protocol, p.definition->>'derived' AS derived
+    rows = db.execute("""SELECT m.*, p.version AS profile_version, p.protocol, p.definition->>'derived' AS derived,
+                                p.definition->>'decoder' = 'bytes' AS needs_join_key
                          FROM device_models m JOIN device_families f ON f.key = m.family_key
                          LEFT JOIN LATERAL (SELECT * FROM device_profiles WHERE model_key = m.key
                                             ORDER BY version DESC LIMIT 1) p ON true
@@ -148,6 +163,9 @@ def _with_capabilities(db, rows: list[dict]) -> list[dict]:
         row["points"] = points.get(row["id"], [])
         profile = profiles()[(row["model_key"], row["profile_version"])]
         row["capabilities"] = sorted(capabilities(profile, row["points"]))
+        row["commands"] = [{key: c.get(key) for key in ("kind", "metric", "channels", "options", "min", "max", "step")}
+                           for c in profile.get("commands", [])]
+        row["joins"] = uses_join(profile)
     return rows
 
 
@@ -174,15 +192,61 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
                          "ORDER BY version DESC LIMIT 1", [body.model_key]).fetchone()
     if not profile:
         raise HTTPException(422, "This model has no profile yet, so its data cannot be read")
-    _check_gateway(db, body.gateway_device_id, profile["definition"]["protocol"], session.tenant_id)
-    _check_install(profile["definition"], body.install)
+    definition = profile["definition"]
+    _check_gateway(db, body.gateway_device_id, definition["protocol"], session.tenant_id)
+    _check_install(definition, body.install)
+    values = body.model_dump()
+    if definition["protocol"] == "lorawan":
+        values["external_id"] = body.external_id.lower()
+        if not re.fullmatch(r"[0-9a-f]{16}", values["external_id"]):
+            raise HTTPException(422, "A LoRaWAN identifier has 16 characters, 0 to 9 and A to F")
+        if uses_join(definition) and not body.app_key:
+            raise HTTPException(422, "A LoRaWAN device needs its AppKey")
     try:
         with db.transaction():
-            row = insert_device(db, session.tenant_id, body.model_dump(), profile)
+            row = insert_device(db, session.tenant_id, values, profile)
     except UniqueViolation as exc:
         raise HTTPException(409, "This device identifier is already registered") from exc
-    audit(db, session.tenant_id, session.user_id, "device.create", row["id"], {"external_id": body.external_id})
+    audit(db, session.tenant_id, session.user_id, "device.create", row["id"], {"external_id": values["external_id"]})
+    if definition["protocol"] == "lorawan":
+        with _network_errors():
+            register(session.tenant_id, values, definition)
     return device(row["id"], session, db)
+
+
+def uses_join(definition: dict) -> bool:
+    """LoRaWAN sensors join with a key. A LoRaWAN gateway is only known by its identifier."""
+    return definition["protocol"] == "lorawan" and definition["decoder"] == "bytes"
+
+
+@contextmanager
+def _network_errors():
+    """The request is rolled back, so the platform never lists a device the network server does not know."""
+    try:
+        yield
+    except NetworkUnavailable as exc:
+        log.error("network server: %s", exc)
+        raise HTTPException(503, "The LoRaWAN network server cannot be reached") from exc
+
+
+def register(tenant_id, d: dict, definition: dict) -> None:
+    if uses_join(definition):
+        network().ensure_device(str(tenant_id), definition, d["external_id"], d["join_eui"].lower(),
+                                d["app_key"].lower(), d["name_en"])
+    else:
+        network().ensure_gateway(str(tenant_id), d["external_id"], d["name_en"], d["expected_interval_s"])
+
+
+@router.put("/devices/{device_id}/join-key", status_code=204)
+def set_join_key(device_id: UUID, body: JoinKey, session: Manager, db: Db):
+    """Corrects a mistyped key. The key goes to the network server and is never stored or shown here."""
+    row = owned(db, "devices", device_id, session.tenant_id)
+    definition = profiles()[(row["model_key"], row["profile_version"])]
+    if not uses_join(definition):
+        raise HTTPException(422, "This device does not use a join key")
+    with _network_errors():
+        register(session.tenant_id, {**row, **body.model_dump()}, definition)
+    audit(db, session.tenant_id, session.user_id, "device.join_key", device_id)
 
 
 def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
@@ -239,7 +303,12 @@ def _delete_unused(db, session, table: str, row_id) -> None:
 @router.delete("/devices/{device_id}", status_code=204)
 def delete_device(device_id: UUID, session: Manager, db: Db):
     """Only for a device registered by mistake. One that has sent data keeps its history."""
+    row = owned(db, "devices", device_id, session.tenant_id)
+    definition = profiles()[(row["model_key"], row["profile_version"])]
     _delete_unused(db, session, "devices", device_id)
+    if definition["protocol"] == "lorawan":
+        with _network_errors():
+            network().remove(row["external_id"], not uses_join(definition))
 
 
 @router.delete("/assets/{asset_id}", status_code=204)

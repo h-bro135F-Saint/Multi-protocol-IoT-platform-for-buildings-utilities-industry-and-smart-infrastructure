@@ -55,9 +55,10 @@ def measure(model: str, install: dict, ts: float, cycle: float | None) -> dict:
             return {"bridge_queue_depth": max(0, round(gauss(1, 1))), "bridge_errors_total": int(n // 20000),
                     "bridge_last_poll_age_s": round(abs(gauss(3, 1)), 1),
                     "chilled_water_supply_temperature_c": round(6.8 + gauss(0, 0.15), 2)}
-        case "gateway_lorawan_outdoor" | "gateway_iot_industrial":
-            per_packet = 7 if model == "gateway_lorawan_outdoor" else 4
-            return {"gateway_uptime_h": n / 3600, "gateway_rx_packets": int(n // per_packet),
+        case "gateway_lorawan_outdoor":  # history only; live, the simulated gateway counts its real traffic
+            return {"gateway_rx_good": max(0, round(gauss(6, 1))), "gateway_rx_damaged": 0, "gateway_tx_sent": 0}
+        case "gateway_iot_industrial":
+            return {"gateway_uptime_h": n / 3600, "gateway_rx_packets": int(n // 4),
                     "gateway_tx_packets": int(n // 61),
                     "gateway_backhaul_latency_ms": max(5, round(gauss(38, 8)))}
         case "streetlight_double_pole":
@@ -74,3 +75,20 @@ def measure(model: str, install: dict, ts: float, cycle: float | None) -> dict:
             return {"distance_m": empty - fill * (empty - full), "temperature_c": wave(ts - 10800, DAY, 14, 27),
                     "battery_pct": 71}
     raise KeyError(model)
+
+
+def obey(values: dict, settings: dict) -> dict:
+    """Readings after commands: `settings` is keyed by (metric, channel)."""
+    out = dict(values)
+    for (metric, channel), value in settings.items():
+        out[(metric, channel) if channel else metric] = value
+    for channel in ("1", "2"):
+        if (("lamp_on", channel) in settings) or (("dimming_pct", channel) in settings):
+            level = out[("dimming_pct", channel)]
+            on = settings.get(("lamp_on", channel), int(level > 0))
+            if on and not level:
+                level = 100
+            level = level if on else 0
+            out |= {("lamp_on", channel): on, ("dimming_pct", channel): level,
+                    ("lamp_power_w", channel): level * 1.2}
+    return out

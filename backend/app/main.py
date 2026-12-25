@@ -7,7 +7,7 @@ import psycopg
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from app import auth, devices, operations, telemetry
+from app import auth, commands, devices, operations, telemetry
 from app.auth import current
 from app.config import settings
 from app.db import make_pool
@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="IoT platform", version="0.1.0", lifespan=lifespan)
 api = APIRouter(prefix="/api/v1")
-for module in (auth, devices, telemetry, operations):
+for module in (auth, devices, commands, telemetry, operations):
     api.include_router(module.router)
 
 

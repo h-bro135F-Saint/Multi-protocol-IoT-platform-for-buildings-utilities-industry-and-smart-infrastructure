@@ -1,19 +1,21 @@
-# Architecture, as built in sprint 1
+# Architecture, as built up to phase 3
 
 ```
-simulator ── MQTT ──> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
+LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
+
+other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
                                      │  connectors: protocol -> native message
                                      │  adapters:   profile  -> standard envelope
                                      └─ rules -> alarms -> work orders
 ```
 
-The worker is the only writer of telemetry. The API never talks to devices, and nothing here sends commands to
-equipment: control stays off until the plan's safety steps are designed.
+The worker is the only writer of telemetry. The API registers LoRaWAN devices with ChirpStack and records commands; the
+worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
 
 ## The path of a message
 
 1. The broker keeps each message until the worker confirms it. The worker confirms only after the database commit.
-2. The connector (`connectors/parse.py`) reads the transport: a ChirpStack-style LoRaWAN uplink, a Modbus register
+2. The connector (`connectors/parse.py`) reads the transport: a ChirpStack event, a Modbus register
    block, BACnet object values, or plain MQTT.
 3. The device is found by its identifier. A message through an edge collector is accepted only for devices linked
    to that collector.
@@ -49,9 +51,10 @@ and HTTP; a separate login per device on the broker; limits on login attempts; p
 ## Choices that differ from the plan
 
 - **No Redis or Celery yet.** One worker process covers ingestion and the silence check. Add them when there are
-  scheduled reports or command queues.
-- **ChirpStack is not running.** The simulator publishes in the shape ChirpStack v4 uses, so the connector should
-  carry over in phase 3, but that has not been tried against a real ChirpStack server.
+  scheduled reports. Commands wait in a database table, which survives a restart. The Redis that runs here belongs to
+  ChirpStack.
+- **ChirpStack keeps its tables in the same PostgreSQL server**, in its own database with its own login. A larger
+  installation should separate them.
 - **Modbus and BACnet arrive over MQTT** as an edge collector would forward them. The collector itself is phase 4.
 
 ## Restart tests
@@ -64,3 +67,12 @@ Numbered messages were sent at 10 per second while parts were stopped, then coun
 | Broker killed while the worker was also down | 250 | 250 |
 
 This was one run of each on one computer, not a load test.
+
+LoRaWAN, with the whole simulated fleet sending every 10 seconds:
+
+| Stopped during the run | Result |
+|---|---|
+| ChirpStack, 23 s | Readings arrived afterwards. A waiting command was sent and confirmed after the restart. Adding a device was refused with a clear message, and nothing was half saved |
+| Worker, 25 s | No reading missing |
+| Broker restarted | No reading missing. The next command was confirmed |
+| Gateway and all devices, 80 s | Commands with a 60 s limit expired. The devices joined again, and the next command was confirmed |

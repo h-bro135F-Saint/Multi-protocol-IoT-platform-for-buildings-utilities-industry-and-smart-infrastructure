@@ -3,7 +3,8 @@
 ## A new unit of a model that already has a profile
 
 Open Devices and choose Add device, as an admin or manager. (`POST /api/v1/devices` does the same.) It appears on
-the dashboard at once. Modbus and BACnet devices need their gateway registered first. Tanks and bins need their
+the dashboard at once. Modbus and BACnet devices need their gateway registered first. LoRaWAN
+sensors need the AppKey printed on the device or its box; see [LoRaWAN](lorawan.md). Tanks and bins need their
 measurements, or no percentage is shown:
 
 - Tank: `sensor_height_m` (sensor above the floor), `full_level_m`, and optionally `capacity_m3`
@@ -18,7 +19,9 @@ A device can be deleted only until it sends its first message. After that its hi
    `registers` (Modbus), `points` (BACnet) and `json` (MQTT).
 3. If it measures something new, add it to `adapters/common/metrics.yaml` with English and Arabic names.
 4. Add real sample messages from the manufacturer to `tests/samples.py`, with the values worked out by hand.
-5. Run `uv run pytest`, then `docker compose up -d --build`.
+5. If it can be controlled over LoRaWAN, list each command with its range, as `thermostat_touchscreen.v2.yaml` does.
+   Add only commands the manufacturer documents and that have been tried on the device.
+6. Run `uv run pytest`, then `docker compose up -d --build`.
 
 Register values are read high word first. A model that uses another word order needs that option added to
 `adapters/registry.py`.

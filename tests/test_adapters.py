@@ -6,7 +6,7 @@ from app.catalogue import FAMILIES
 from adapters.common.envelope import DecodeError
 from adapters.registry import DeviceContext, capabilities, decode, metric_dictionary, profiles
 from connectors.parse import parse
-from simulator.encode import as_bytes, message
+from simulator.encode import as_bytes, message, profile_of
 from simulator.fleet import EDGE, FLEET, GATEWAY
 from simulator.physics import measure
 from tests.samples import SAMPLES, TANK, edge, lorawan
@@ -16,7 +16,7 @@ BY_ID = {d["external_id"]: d for d in FLEET}
 
 def run(external_id, topic_payload, install=None):
     d = BY_ID[external_id]
-    profile = profiles()[(d["model_key"], 1)]
+    profile = profile_of(d["model_key"])
     ctx = DeviceContext(d["install"] if install is None else install, profile.get("points", []))
     return profile, decode(profile, parse(*topic_payload), ctx)
 

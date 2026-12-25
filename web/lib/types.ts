@@ -5,13 +5,24 @@ export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
   id: string; external_id: string; family_key: string; model_status: ModelStatus; protocol: string; headline: string[];
   asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
   timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
-  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; install: Record<string, number>;
+  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; install: Record<string, number>;
+};
+/** What the LoRaWAN network server knows about a device. */
+export type Link = {
+  joined_at: string | null; dev_addr: string | null; margin_db: number | null; battery_pct: number | null; external_power: boolean | null;
+  status_at: string | null; problem_code: string | null; problem: string | null; problem_at: string | null;
+};
+export type CommandSpec = { kind: string; metric: string; channels: string[] | null; options: number[] | null; min: number | null; max: number | null; step: number | null };
+export type Command = {
+  id: string; kind: string; channel: string; metric: string; value: number; previous_value: number | null; reason: string; requested_by: string;
+  status: "pending" | "sent" | "acknowledged" | "failed" | "expired"; error: "too_large" | "not_confirmed" | "no_answer" | null;
+  created_at: string; queued_at: string | null; sent_at: string | null; finished_at: string | null; reported_value: number | null; reported_at: string | null;
 };
 export type Site = Named<"name"> & { id: string; timezone: string };
 export type Asset = Named<"name"> & { id: string; site_id: string; parent_id: string | null; asset_type: string };
 export type Family = Named<"name"> & { key: string };
 export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified";
-export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus; profile_version: number | null; protocol: string | null; install_fields: { required: string[]; optional: string[] } };
+export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus; profile_version: number | null; protocol: string | null; needs_join_key: boolean | null; install_fields: { required: string[]; optional: string[] } };
 export type MetricSpec = { unit: string; kind: "gauge" | "counter" | "state"; en: string; ar: string; states?: Record<string, { en: string; ar: string }> };
 export type Overview = {
   devices: { total: number; online: number }; alarms: { open: number; critical: number };

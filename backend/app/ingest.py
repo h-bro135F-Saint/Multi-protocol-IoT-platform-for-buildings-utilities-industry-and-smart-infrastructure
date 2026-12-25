@@ -8,10 +8,12 @@ from psycopg import Connection
 
 from adapters.common.envelope import DecodeError, NativeMessage, TelemetryEnvelope
 from adapters.registry import DeviceContext, decode, profiles
+from app import lorawan
+from app.commands import note_report
 from app.config import settings
 from app.db import notify
 from app.engine import evaluate_readings
-from connectors.parse import device_in_topic, parse
+from connectors.parse import LinkEvent, device_in_topic, parse
 
 Outcome = Literal["accepted", "duplicate", "rejected", "quarantined"]
 
@@ -69,6 +71,11 @@ def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = 
     except DecodeError as exc:
         return _unreadable(conn, topic, payload, str(exc), now)
 
+    if isinstance(native, LinkEvent):
+        if lorawan.handle(conn, native):
+            return "accepted"
+        return quarantine(conn, topic, payload, "device is not registered")
+
     device = _find_device(conn, native.external_id)
     if not device:
         return quarantine(conn, topic, payload, "device is not registered")
@@ -99,6 +106,7 @@ def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = 
     store(conn, envelope, raw["id"])
     if envelope.observed_at >= now - timedelta(seconds=settings().live_window_s):
         evaluate_readings(conn, device, envelope.metrics, envelope.observed_at)
+        note_report(conn, device["id"], envelope.metrics, envelope.observed_at)
     notify(conn, device["tenant_id"], "telemetry")
     return "accepted"
 

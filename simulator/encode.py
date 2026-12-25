@@ -18,17 +18,40 @@ def _raw(spec: dict, value: float | None) -> bytes:
     return max(low, min(high, round(value / spec["scale"]))).to_bytes(WIDTH[kind], "big", signed=kind[0] == "i")
 
 
+def profile_of(model: str) -> dict:
+    """The newest version, which is what a device registered today gets."""
+    return next(p for (key, _), p in reversed(profiles().items()) if key == model)
+
+
+def _value(values: dict, f: dict):
+    return values.get((f["metric"], f["channel"]) if f.get("channel") else f["metric"])
+
+
+def lorawan_payload(profile: dict, values: dict) -> bytes:
+    return b"".join(_raw(f, _value(values, f)) for f in profile["fields"])
+
+
+def read_command(profile: dict, payload: bytes) -> tuple[tuple[str, str], float] | None:
+    """The device's side of a command: which of its settings to change, and to what."""
+    command = next((c for c in profile.get("commands", []) if payload and c["opcode"] == payload[0]), None)
+    if not command:
+        return None
+    start = 2 if "channels" in command else 1
+    channel = str(payload[1]) if "channels" in command else ""
+    raw = int.from_bytes(payload[start:], "big", signed=command["type"][0] == "i")
+    return (command["metric"], channel), raw * command.get("scale", 1)
+
+
 def message(device: dict, values: dict, at: datetime, edge: str, gateway: str) -> tuple[str, dict]:
     """Returns (topic, body). values is keyed by metric, or by (metric, channel) for two-channel devices."""
-    profile = next(p for (model, _), p in reversed(profiles().items()) if model == device["model_key"])
+    profile = profile_of(device["model_key"])
     ext, when = device["external_id"], at.isoformat()
     event_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{ext}/{when}"))
 
-    def value_of(f):
-        return values.get((f["metric"], f["channel"]) if f.get("channel") else f["metric"])
-
+    if profile["protocol"] == "lorawan" and profile["decoder"] == "json":
+        return gateway_stats(ext, when, values)
     if profile["protocol"] == "lorawan":
-        data = b"".join(_raw(f, value_of(f)) for f in profile["fields"])
+        data = lorawan_payload(profile, values)
         return f"application/iot/device/{ext}/event/up", {
             "deduplicationId": event_id, "time": when, "deviceInfo": {"devEui": ext},
             "fCnt": int(at.timestamp()) // 10 % 65536, "fPort": profile["f_port"],
@@ -36,7 +59,7 @@ def message(device: dict, values: dict, at: datetime, edge: str, gateway: str) -
             "rxInfo": [{"gatewayId": gateway, "rssi": random.randint(-112, -78), "snr": round(random.uniform(-4, 9), 1)}]}
     base = {"event_id": event_id, "observed_at": when}
     if profile["protocol"] == "modbus":
-        data = b"".join(_raw(f, value_of(f)) for f in profile["fields"])
+        data = b"".join(_raw(f, _value(values, f)) for f in profile["fields"])
         registers = [int.from_bytes(data[i:i + 2], "big") for i in range(0, len(data), 2)]
         return f"edge/{edge}/modbus/{ext}", base | {"endpoint": "rs485-1", "function": profile["unit_function"],
                                                     "start": profile["start"], "registers": registers}
@@ -51,6 +74,13 @@ def message(device: dict, values: dict, at: datetime, edge: str, gateway: str) -
             node = node.setdefault(key, {})
         node[leaf] = round(values[f["metric"]] / f.get("scale", 1), 3)
     return f"devices/{ext}/telemetry", body
+
+
+def gateway_stats(gateway: str, when: str, values: dict) -> tuple[str, dict]:
+    good = values["gateway_rx_good"]
+    return f"eu868/gateway/{gateway}/event/stats", {
+        "gatewayId": gateway, "time": when, "rxPacketsReceived": good + values["gateway_rx_damaged"],
+        "rxPacketsReceivedOk": good, "txPacketsEmitted": values["gateway_tx_sent"]}
 
 
 def as_bytes(body: dict) -> bytes:

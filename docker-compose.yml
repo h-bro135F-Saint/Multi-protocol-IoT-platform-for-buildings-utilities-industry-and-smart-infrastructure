@@ -9,6 +9,8 @@ x-backend-env: &backend-env
   DATABASE_URL: postgresql://iot:${POSTGRES_PASSWORD:?copy .env.example to .env}@db:5432/iot
   JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env}
   DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+  CHIRPSTACK_URL: chirpstack:8080
+  CHIRPSTACK_KEY_FILE: /keys/platform
 
 services:
   db:
@@ -33,6 +35,7 @@ services:
     environment:
       PLATFORM: ${MQTT_PLATFORM_PASSWORD:?copy .env.example to .env}
       SIMULATOR: ${MQTT_SIMULATOR_PASSWORD:?copy .env.example to .env}
+      CHIRPSTACK: ${MQTT_CHIRPSTACK_PASSWORD:?copy the new lines of .env.example to .env}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -41,6 +44,7 @@ services:
         rm -f $$f
         mosquitto_passwd -b -c $$f platform "$$PLATFORM"
         mosquitto_passwd -b $$f simulator "$$SIMULATOR"
+        mosquitto_passwd -b $$f chirpstack "$$CHIRPSTACK"
         chown -R mosquitto:mosquitto /mosquitto/data
         chmod 600 $$f
         exec mosquitto -c /mosquitto/config/mosquitto.conf
@@ -58,18 +62,85 @@ services:
   setup:
     <<: *backend
     restart: "no"
-    command: sh -c "alembic -c backend/alembic.ini upgrade head && python -m app.seed"
-    environment: *backend-env
+    command: sh -c "alembic -c backend/alembic.ini upgrade head && python -m app.chirpstack_db && python -m app.seed"
+    environment:
+      <<: *backend-env
+      CHIRPSTACK_DB_PASSWORD: ${CHIRPSTACK_DB_PASSWORD:?copy the new lines of .env.example to .env}
+      DEMO_HISTORY_HOURS: ${DEMO_HISTORY_HOURS:-24}
     depends_on:
       db: {condition: service_healthy}
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # LoRaWAN network server. It holds the device keys; the platform never stores them.
+  chirpstack:
+    image: chirpstack/chirpstack:4.20.2
+    restart: unless-stopped
+    command: -c /etc/chirpstack
+    environment: &chirpstack-env
+      CHIRPSTACK_DB_PASSWORD: ${CHIRPSTACK_DB_PASSWORD}
+      CHIRPSTACK_SECRET: ${CHIRPSTACK_SECRET:?copy the new lines of .env.example to .env}
+      MQTT_CHIRPSTACK_PASSWORD: ${MQTT_CHIRPSTACK_PASSWORD}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["./infrastructure/chirpstack:/etc/chirpstack:ro"]
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      mqtt: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  # Replaces ChirpStack's built-in admin password and, the first time, makes the platform's own access key.
+  chirpstack-access:
+    image: chirpstack/chirpstack:4.20.2
+    restart: "no"
+    user: root
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        printf %s "$$ADMIN_PASSWORD" > /tmp/p
+        chirpstack -c /etc/chirpstack set-password --email admin --password-file /tmp/p
+        [ -s /keys/platform ] || chirpstack -c /etc/chirpstack create-api-key --name platform | sed -n 's/^token: //p' > /keys/platform
+        [ -s /keys/platform ]
+        chmod 444 /keys/platform
+    environment:
+      <<: *chirpstack-env
+      ADMIN_PASSWORD: ${CHIRPSTACK_ADMIN_PASSWORD:?copy the new lines of .env.example to .env}
+    volumes: ["./infrastructure/chirpstack:/etc/chirpstack:ro", "chirpstack-keys:/keys"]
+    depends_on:
+      chirpstack: {condition: service_healthy}
+
+  # Registers the demo customers' LoRaWAN devices with ChirpStack.
+  provision:
+    <<: *backend
+    restart: "no"
+    command: python -m app.provision
+    environment: *backend-env
+    volumes: ["chirpstack-keys:/keys:ro"]
+    depends_on:
+      chirpstack-access: {condition: service_completed_successfully}
 
   api:
     <<: *backend
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment: *backend-env
     ports: ["127.0.0.1:8000:8000"]
+    volumes: ["chirpstack-keys:/keys:ro"]
     depends_on:
-      setup: {condition: service_completed_successfully}
+      provision: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 5s
@@ -84,8 +155,9 @@ services:
       MQTT_HOST: mqtt
       MQTT_USERNAME: platform
       MQTT_PASSWORD: ${MQTT_PLATFORM_PASSWORD}
+    volumes: ["chirpstack-keys:/keys:ro"]
     depends_on:
-      setup: {condition: service_completed_successfully}
+      provision: {condition: service_completed_successfully}
       mqtt: {condition: service_healthy}
     # Healthy means subscribed. The broker only keeps messages for the worker once it has subscribed once.
     healthcheck:
@@ -101,8 +173,6 @@ services:
       MQTT_HOST: mqtt
       MQTT_USERNAME: simulator
       MQTT_PASSWORD: ${MQTT_SIMULATOR_PASSWORD}
-      SIM_STATE_DIR: /state
-    volumes: ["simulator:/state"]
     depends_on:
       worker: {condition: service_healthy}
 
@@ -115,4 +185,4 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
-volumes: {db: {}, mqtt: {}, simulator: {}}
+volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}}

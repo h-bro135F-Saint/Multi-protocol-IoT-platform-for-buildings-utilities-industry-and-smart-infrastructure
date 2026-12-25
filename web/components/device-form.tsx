@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Duration, Field, Names, readDuration, text, useSubmit } from "@/components/form";
+import { JoinFields } from "@/components/link";
 import { Pending } from "@/components/ui";
 import { call, useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -32,7 +33,8 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
       await call(`devices/${device.id}`, shared, "PATCH");
       onSaved?.();
     } else {
-      const made = await call<Device>("devices", { ...shared, site_id: siteId, model_key: modelKey, external_id: text(form, "external_id") });
+      const made = await call<Device>("devices", { ...shared, site_id: siteId, model_key: modelKey, external_id: text(form, "external_id"),
+        ...(model?.needs_join_key ? { join_eui: text(form, "join_eui") || undefined, app_key: text(form, "app_key") } : {}) });
       router.push(`/devices/${made.id}`);
     }
   });
@@ -60,6 +62,7 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
         </>
       )}
       <Names en={device?.name_en} ar={device?.name_ar} />
+      {!device && model?.needs_join_key && <JoinFields />}
       {!device && sites.data.length > 1 && (
         <Field label={t.site}><select value={siteId} onChange={(e) => setSite(e.target.value)}>{sites.data.map((s) => <option key={s.id} value={s.id}>{pick(s, "name")}</option>)}</select></Field>
       )}

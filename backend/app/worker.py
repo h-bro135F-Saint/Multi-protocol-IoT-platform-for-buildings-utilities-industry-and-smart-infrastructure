@@ -7,6 +7,7 @@ database stops, the broker keeps the message and delivers it again; duplicates a
 import logging
 import queue
 import signal
+import threading
 import time
 from datetime import UTC, datetime
 
@@ -14,6 +15,7 @@ import paho.mqtt.client as mqtt
 import psycopg
 from psycopg_pool import PoolTimeout
 
+from app.commands import close_overdue, dispatch_next
 from app.config import settings
 from app.db import make_pool
 from app.engine import check_offline
@@ -29,7 +31,7 @@ SETTLE_S = 20
 
 class Worker:
     def __init__(self):
-        self.pool = make_pool(settings().database_url, 2)
+        self.pool = make_pool(settings().database_url, 3)
         self.inbox: queue.Queue = queue.Queue()
         self.session = 0
         self.connected_at: float | None = None
@@ -101,8 +103,26 @@ class Worker:
         except (psycopg.OperationalError, PoolTimeout) as exc:
             log.warning("housekeeping skipped, database unavailable: %s", type(exc).__name__)
 
+    def send_commands(self) -> None:
+        """Runs beside ingestion, so a slow network server never holds up readings."""
+        while self.running:
+            try:
+                with self.pool.connection(timeout=5) as conn:
+                    close_overdue(conn)
+                more = True
+                while more and self.running:
+                    with self.pool.connection(timeout=5) as conn:
+                        more = dispatch_next(conn)
+            except (psycopg.OperationalError, PoolTimeout) as exc:
+                log.warning("commands wait, database unavailable: %s", type(exc).__name__)
+            except Exception:
+                log.exception("could not send commands")
+            time.sleep(1)
+
     def run(self) -> None:
         self.pool.open()
+        sender = threading.Thread(target=self.send_commands, daemon=True)
+        sender.start()
         self.client.connect_async(settings().mqtt_host, settings().mqtt_port, keepalive=60)
         self.client.loop_start()
         next_check = 0.0
@@ -118,6 +138,7 @@ class Worker:
                 self.handle(message)
         self.client.disconnect()
         self.client.loop_stop()
+        sender.join(timeout=8)
         self.pool.close()
 
     def stop(self, *_):

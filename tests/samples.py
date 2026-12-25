@@ -7,7 +7,7 @@ import base64
 import json
 
 
-def lorawan(eui, port, hexed, event_id, when, gateway="gw-riyadh-01"):
+def lorawan(eui, port, hexed, event_id, when, gateway="0016c001ff10a001"):
     return f"application/iot/device/{eui}/event/up", json.dumps({
         "deduplicationId": event_id, "time": when.isoformat(), "deviceInfo": {"devEui": eui}, "fCnt": 7,
         "fPort": port, "data": base64.b64encode(bytes.fromhex(hexed)).decode(),
@@ -25,6 +25,13 @@ def direct(device, event_id, when, **body):
         {"event_id": event_id, "observed_at": when.isoformat(), **body}).encode()
 
 
+def gateway_stats(gateway, when, received, good, sent):
+    return f"eu868/gateway/{gateway}/event/stats", json.dumps(
+        {"gatewayId": gateway, "time": when.isoformat(), "rxPacketsReceived": received, "rxPacketsReceivedOk": good,
+         "txPacketsReceived": sent, "txPacketsEmitted": sent, "metadata": {"a": "b"}}).encode()
+
+
+GATEWAY = "0016c001ff10a001"
 TANK = "a84041000181c001"
 
 
@@ -63,10 +70,8 @@ SAMPLES = {
         points=[{"ref": "chiller-1/analog-input,7", "value": 6.7}]),
         {"bridge_queue_depth": 2, "bridge_errors_total": 9, "bridge_last_poll_age_s": 3.5,
          "chilled_water_supply_temperature_c": 6.7}),
-    "gw-riyadh-01": ("gateway", lambda i, t: direct(
-        "gw-riyadh-01", i, t, uptime_s=7200, rx_packets=1500, tx_packets=40, backhaul_latency_ms=38),
-        {"gateway_uptime_h": 2, "gateway_rx_packets": 1500, "gateway_tx_packets": 40,
-         "gateway_backhaul_latency_ms": 38}),
+    GATEWAY: ("gateway", lambda i, t: gateway_stats(GATEWAY, t, received=9, good=7, sent=2),
+              {"gateway_rx_good": 7, "gateway_rx_damaged": 2, "gateway_tx_sent": 2}),
     "a84041000181c004": ("streetlight", lambda i, t: lorawan(
         "a84041000181c004", 6, "01" "50" "03c4" "00" "00" "00" "0000" "01", i, t),
         {("lamp_on", "1"): 1, ("dimming_pct", "1"): 80, ("lamp_power_w", "1"): 96.4, ("lamp_fault", "1"): 0,

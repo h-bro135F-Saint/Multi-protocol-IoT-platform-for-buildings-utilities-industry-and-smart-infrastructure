@@ -44,7 +44,7 @@ def capabilities(profile: dict, points: list[dict] | None = None) -> set[str]:
     mapped = profile.get("points", []) if points is None else points
     names = {f["metric"] for f in profile.get("fields", [])} | {p["metric"] for p in mapped}
     names |= set(profile.get("derived_metrics", []))
-    if profile["protocol"] == "lorawan":
+    if profile["protocol"] == "lorawan" and profile["decoder"] == "bytes":
         names |= {"signal_rssi_dbm", "signal_snr_db"}
     return names
 
@@ -188,6 +188,30 @@ def install_error(profile: dict, install: dict) -> str | None:
     if "empty_distance_m" in install and install["empty_distance_m"] <= install["full_distance_m"]:
         return "The empty distance must be larger than the full distance"
     return None
+
+
+class CommandError(ValueError):
+    """The profile does not allow this command or this value."""
+
+
+def encode_command(profile: dict, kind: str, channel: str, value: float) -> tuple[dict, bytes]:
+    """Checks a command against the profile and packs it. A profile without commands accepts none."""
+    command = next((c for c in profile.get("commands", []) if c["kind"] == kind), None)
+    if not command:
+        raise CommandError("This model does not have this command")
+    if channel not in command.get("channels", [""]):
+        raise CommandError("Choose one of the device's outputs")
+    if "options" in command:
+        if value not in command["options"]:
+            raise CommandError("This value is not allowed")
+    elif not command["min"] <= value <= command["max"]:
+        raise CommandError("This value is not allowed")
+    raw = value / command.get("scale", 1)
+    if abs(raw - round(raw)) > 1e-6:
+        raise CommandError("This value is not allowed")
+    head = bytes([command["opcode"]]) + (bytes([int(channel)]) if channel else b"")
+    kind_of = command["type"]
+    return command, head + round(raw).to_bytes(WIDTH[kind_of], "big", signed=kind_of[0] == "i")
 
 
 def decode(profile: dict, message: NativeMessage, ctx: DeviceContext) -> list[Metric]:

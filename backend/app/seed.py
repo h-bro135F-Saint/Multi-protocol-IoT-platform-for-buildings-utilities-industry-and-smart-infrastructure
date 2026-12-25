@@ -1,5 +1,8 @@
 """Loads the device catalogue, and the demo customers when DEMO_PASSWORD is set. Safe to run repeatedly."""
 
+import time
+from datetime import UTC, datetime
+
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -9,7 +12,10 @@ from app.auth import hasher
 from app.catalogue import FAMILIES
 from app.config import settings
 from app.devices import insert_device
-from simulator.fleet import FLEET, OTHER_TENANT
+from app.ingest import ingest
+from simulator.encode import as_bytes, message, profile_of
+from simulator.fleet import EDGE, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET
+from simulator.physics import measure
 
 ASSETS = {
     "roof": ("building", "Roof", "السطح"), "plant": ("plant_room", "Plant room", "غرفة المعدات"),
@@ -48,9 +54,10 @@ def catalogue(db) -> None:
                              "so past readings keep their meaning.")
 
 
-def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> None:
+def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
+    """False when this customer already exists; it is then left alone."""
     if db.execute("SELECT 1 FROM tenants WHERE slug = %s", [slug]).fetchone():
-        return
+        return False
     tid = db.execute("INSERT INTO tenants (slug, name_en, name_ar) VALUES (%s,%s,%s) RETURNING id",
                      [slug, en, ar]).fetchone()["id"]
     sid = db.execute("INSERT INTO sites (tenant_id, name_en, name_ar) VALUES (%s,%s,%s) RETURNING id",
@@ -62,11 +69,13 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> None:
             assets[d["asset"]] = db.execute(
                 "INSERT INTO assets (tenant_id, site_id, asset_type, name_en, name_ar) VALUES (%s,%s,%s,%s,%s) "
                 "RETURNING id", [tid, sid, kind, a_en, a_ar]).fetchone()["id"]
-        definition = profiles()[(d["model_key"], 1)]
+        definition = profile_of(d["model_key"])
         row = insert_device(db, tid, {**d, "site_id": sid, "asset_id": assets[d["asset"]], "expected_interval_s": 10,
                                       "gateway_device_id": devices.get(d["via"])},
-                            {"version": 1, "definition": definition})
+                            {"version": definition["version"], "definition": definition})
         devices[d["external_id"]] = row["id"]
+        # Remote control starts off for every device a person adds. The simulated ones can harm nothing.
+        db.execute("UPDATE devices SET control_enabled = %s WHERE id = %s", ["commands" in definition, row["id"]])
     # The plan's example waits five minutes; the demo waits one so the alarm is seen sooner.
     db.execute(
         """INSERT INTO rules (tenant_id, name_en, name_ar, kind, asset_id, metric, comparator, threshold,
@@ -79,15 +88,30 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> None:
         uid = db.execute("INSERT INTO users (email, name, password_hash) VALUES (%s,%s,%s) RETURNING id",
                          [f"{role}@{slug}.example", name, hasher.hash(settings().demo_password)]).fetchone()["id"]
         db.execute("INSERT INTO user_tenant_roles VALUES (%s,%s,%s)", [uid, tid, role])
+    return True
+
+
+def history(db, fleet, gateway: str) -> None:
+    """Past readings for the charts, through the normal ingestion path. Live data then comes over the broker."""
+    if not settings().demo_history_hours:
+        return
+    now = int(time.time())
+    for when in range(now - settings().demo_history_hours * 3600, now + 1, 300):
+        for d in fleet:
+            topic, body = message(d, measure(d["model_key"], d["install"], when, None),
+                                  datetime.fromtimestamp(when, UTC), EDGE, gateway)
+            ingest(db, topic, as_bytes(body))
 
 
 def seed(url: str) -> None:
     with psycopg.connect(url, row_factory=dict_row) as db:
         catalogue(db)
         if settings().demo_password:
-            tenant(db, "demo", "Demo Facilities", "مرافق تجريبية", "Riyadh office", "مكتب الرياض", FLEET, USERS)
-            tenant(db, "farm", "Second Customer", "عميل ثانٍ", "Al Kharj farm", "مزرعة الخرج", [OTHER_TENANT],
-                   USERS[:1])
+            if tenant(db, "demo", "Demo Facilities", "مرافق تجريبية", "Riyadh office", "مكتب الرياض", FLEET, USERS):
+                history(db, FLEET, GATEWAY)
+            if tenant(db, "farm", "Second Customer", "عميل ثانٍ", "Al Kharj farm", "مزرعة الخرج", OTHER_FLEET,
+                      USERS[:1]):
+                history(db, OTHER_FLEET, FARM_GATEWAY)
 
 
 if __name__ == "__main__":

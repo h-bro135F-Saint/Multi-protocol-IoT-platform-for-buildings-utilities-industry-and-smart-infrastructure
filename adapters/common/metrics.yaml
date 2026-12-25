@@ -34,6 +34,9 @@ gateway_uptime_h:       {unit: h,      min: 0,    max: 1.0e+6,  kind: counter, e
 gateway_rx_packets:     {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Packets received,      ar: الحزم المستقبلة}
 gateway_tx_packets:     {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Packets sent,          ar: الحزم المرسلة}
 gateway_backhaul_latency_ms: {unit: ms, min: 0,   max: 60000,   kind: gauge,   en: Backhaul latency,      ar: زمن استجابة الشبكة}
+gateway_rx_good:        {unit: "",     min: 0,    max: 1.0e+9,  kind: gauge,   en: Packets received per report, ar: الحزم المستقبلة في كل تقرير}
+gateway_rx_damaged:     {unit: "",     min: 0,    max: 1.0e+9,  kind: gauge,   en: Damaged packets per report,  ar: الحزم التالفة في كل تقرير}
+gateway_tx_sent:        {unit: "",     min: 0,    max: 1.0e+9,  kind: gauge,   en: Packets sent per report,     ar: الحزم المرسلة في كل تقرير}
 lamp_on:                {unit: "",     min: 0,    max: 1,       kind: state,   en: Lamp,                  ar: المصباح, states: {0: {en: "Off", ar: مطفأ}, 1: {en: "On", ar: مضاء}}}
 dimming_pct:            {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Dimming level,         ar: مستوى الإضاءة}
 lamp_power_w:           {unit: W,      min: 0,    max: 2000,    kind: gauge,   en: Lamp power,            ar: قدرة المصباح}

@@ -83,3 +83,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
 | `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md) |
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

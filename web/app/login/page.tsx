@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ApiError, call } from "@/lib/api";
 import { setLanguage, useI18n } from "@/lib/i18n";
+import type { Me } from "@/lib/types";
 
 export default function Login() {
   const { t, lang } = useI18n();
@@ -15,7 +16,12 @@ export default function Login() {
     setBusy(true);
     try {
       await call("auth/login", { email: form.get("email"), password: form.get("password") });
-      window.location.assign("/");
+      const me = await call<Me>("auth/me");
+      const next = new URLSearchParams(window.location.search).get("next") ?? "/";
+      // Only a page of this site: an address such as //other.example would lead away from it.
+      const local = new URL(next, window.location.origin);
+      const path = local.origin === window.location.origin && next.startsWith("/") ? local.pathname + local.search : "/";
+      window.location.assign(path === "/" && me.role === "technician" ? "/jobs" : path);
     } catch (e) {
       setError(e instanceof ApiError && e.status === 401 ? t.errors.signIn : t.errors.network);
       setBusy(false);

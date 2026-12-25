@@ -19,9 +19,11 @@ from app.collectors import Dispatcher
 from app.commands import close_overdue, dispatch_next
 from app.config import settings
 from app.db import make_pool
-from app.engine import check_offline
+from app.engine import check_offline, follow_up
 from app.external import Sharer, write_logins
 from app.ingest import ingest, quarantine
+from app.notifications import deliver_next
+from app.work import check_deadlines
 from connectors.parse import SUBSCRIPTIONS
 
 log = logging.getLogger("worker")
@@ -102,6 +104,8 @@ class Worker:
                 # With no broker every device looks silent; that is our fault, not theirs.
                 if settled:
                     check_offline(conn, now)
+                follow_up(conn, now)
+                check_deadlines(conn, now)
         except (psycopg.OperationalError, PoolTimeout) as exc:
             log.warning("housekeeping skipped, database unavailable: %s", type(exc).__name__)
 
@@ -120,6 +124,20 @@ class Worker:
             except Exception:
                 log.exception("could not send commands")
             time.sleep(1)
+
+    def send_notifications(self) -> None:
+        """Runs beside the rest, so a slow mail server holds up neither readings nor commands."""
+        while self.running:
+            more = False
+            try:
+                with self.pool.connection(timeout=5) as conn:
+                    more = deliver_next(conn)
+            except (psycopg.OperationalError, PoolTimeout) as exc:
+                log.warning("notifications wait, database unavailable: %s", type(exc).__name__)
+            except Exception:
+                log.exception("could not send notifications")
+            if not more:
+                time.sleep(1)
 
     def direct_collectors(self) -> None:
         """Settings and requests for site collectors, logins for the broker, and readings for converters."""
@@ -142,7 +160,7 @@ class Worker:
 
     def run(self) -> None:
         self.pool.open()
-        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.direct_collectors)]
+        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.send_notifications, self.direct_collectors)]
         for helper in helpers:
             helper.start()
         self.client.connect_async(settings().mqtt_host, settings().mqtt_port, keepalive=60)

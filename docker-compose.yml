@@ -15,6 +15,14 @@ x-backend-env: &backend-env
   COLLECTOR_HOST: ${COLLECTOR_HOST:-mqtt}
   COLLECTOR_PORT: "8883"
   DEVICE_PORT: "8884"
+  PUSH_FOLDER: /push
+  PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+  SMTP_HOST: ${SMTP_HOST:-mailbox}
+  SMTP_PORT: ${SMTP_PORT:-1025}
+  SMTP_SECURITY: ${SMTP_SECURITY:-none}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-alerts@platform.example}
 
 services:
   db:
@@ -39,7 +47,7 @@ services:
     restart: "no"
     command: python -m app.certificates
     environment: *backend-env
-    volumes: ["collector-ca:/ca", "broker-tls:/broker-tls"]
+    volumes: ["collector-ca:/ca", "broker-tls:/broker-tls", "push-keys:/push"]
 
   mqtt:
     image: eclipse-mosquitto:2.1.4-alpine
@@ -166,7 +174,7 @@ services:
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment: *backend-env
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["chirpstack-keys:/keys:ro", "collector-ca:/ca:ro"]
+    volumes: ["chirpstack-keys:/keys:ro", "collector-ca:/ca:ro", "push-keys:/push:ro"]
     depends_on:
       provision: {condition: service_completed_successfully}
     healthcheck:
@@ -184,7 +192,7 @@ services:
       MQTT_USERNAME: platform
       MQTT_PASSWORD: ${MQTT_PLATFORM_PASSWORD}
       LOGINS_FILE: /device-logins/passwords
-    volumes: ["chirpstack-keys:/keys:ro", "device-logins:/device-logins"]
+    volumes: ["chirpstack-keys:/keys:ro", "device-logins:/device-logins", "push-keys:/push:ro"]
     depends_on:
       provision: {condition: service_completed_successfully}
       mqtt: {condition: service_healthy}
@@ -194,6 +202,13 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  # Catches the demo's emails, so that none leaves this computer. Read them at http://localhost:8025.
+  mailbox:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    environment: {MP_MAX_MESSAGES: 500, MP_DISABLE_VERSION_CHECK: "true"}
+    ports: ["127.0.0.1:8025:8025"]
 
   simulator:
     <<: *backend
@@ -230,4 +245,4 @@ services:
 
 # Fixed, because the demo's BACnet network is set up with this range. Change it here and in simulator/fleet.py.
 networks: {site: {ipam: {config: [{subnet: 172.30.47.0/24}]}}}
-volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}, collector-ca: {}, broker-tls: {}, demo-collector: {}, collector-data: {}, demo-logins: {}, device-logins: {}}
+volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}, collector-ca: {}, broker-tls: {}, demo-collector: {}, collector-data: {}, demo-logins: {}, device-logins: {}, push-keys: {}}

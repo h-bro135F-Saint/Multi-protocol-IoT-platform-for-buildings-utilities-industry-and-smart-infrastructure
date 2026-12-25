@@ -28,7 +28,7 @@ export default function AssetsPage() {
       const empty = !own.length && !assets.data!.some((c) => c.parent_id === a.id);
       return (
         <li key={a.id}>
-          <div className="row"><strong>{pick(a, "name")}</strong><span className="soft small">{t.assetTypes[a.asset_type] ?? a.asset_type}</span>
+          <div className="row"><Link href={`/assets/${a.id}`}><strong>{pick(a, "name")}</strong></Link><span className="soft small">{t.assetTypes[a.asset_type] ?? a.asset_type}</span>
             {manage && empty && <button className="plain small" disabled={remove.busy} aria-label={`${t.delete}: ${pick(a, "name")}`}
               onClick={() => remove.run(async () => { await call(`assets/${a.id}`, undefined, "DELETE"); await assets.reload(); })}>{t.delete}</button>}
           </div>
@@ -40,7 +40,7 @@ export default function AssetsPage() {
 
   return (
     <>
-      <h1>{t.nav.assets}</h1>
+      <div className="row between"><h1>{t.nav.assets}</h1>{assets.data.length > 0 && <Link href="/assets/labels">{t.labels}</Link>}</div>
       {remove.problem}
       {sites.data.map((site) => {
         const loose = devices.data!.filter((d) => d.site_id === site.id && !d.asset_id);

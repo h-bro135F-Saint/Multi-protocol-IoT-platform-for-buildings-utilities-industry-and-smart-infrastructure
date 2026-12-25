@@ -19,12 +19,17 @@ export async function call<T>(path: string, body?: unknown, method = body === un
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-export type Change = "telemetry" | "alarm" | "work_order";
+/** Back to this page after signing in, so that a scanned label or a link from an email still leads somewhere. */
+export function signIn() {
+  window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+}
+
+export type Change = "telemetry" | "alarm" | "work_order" | "notification";
 type Listener = (changes: Change[]) => void;
 const listeners = new Set<Listener>();
 let source: EventSource | null = null;
 
-function subscribe(listener: Listener) {
+export function subscribe(listener: Listener) {
   listeners.add(listener);
   if (!source) {
     source = new EventSource("/api/v1/stream");
@@ -59,7 +64,7 @@ export function useApi<T>(path: string | null, on: Change[] = []) {
         setError(undefined);
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) window.location.assign("/login");
+      if (e instanceof ApiError && e.status === 401) signIn();
       else if (request === latest.current) setError(e as Error);
     }
   }, [path]);

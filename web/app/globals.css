@@ -100,7 +100,7 @@ summary { cursor: pointer; color: var(--petrol); }
 .error { color: light-dark(#b32425, #f08d8d); }
 
 @media (max-width: 44rem) {
-  .bar strong { flex: 1; }
+  .bar strong { flex: 1 0 100%; }
   .bar nav { order: 1; flex: 0 0 100%; }
   .family { grid-template-columns: minmax(0, 1fr); }
   .family > h2 { padding-block-end: 0; color: var(--ink-soft); font-weight: 500; }
@@ -131,3 +131,45 @@ legend + * { clear: both; }
 .points :is(th, td):is(:nth-child(1), :nth-child(3)) { min-width: 7.5rem; }
 .points :is(th, td):is(:nth-child(2), :nth-child(6)) { min-width: 11rem; }
 .points :is(th, td):last-child { min-width: 0; }
+
+/* Work orders and the technician's page. Buttons there are large enough for a thumb, or a glove. */
+.big > button, .upload { min-height: 3rem; padding-inline: 1.25rem; }
+.upload { display: inline-flex; align-items: center; justify-self: start; cursor: pointer; }
+.upload input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.upload:focus-within { outline: 2px solid var(--petrol); outline-offset: 2px; }
+.plainlist, .cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.lines { gap: 0; }
+.lines li { padding-block: 0.75rem; border-block-end: 1px solid var(--line); }
+.lines li:last-child { border: 0; }
+.cards { gap: 0.75rem; }
+.card { width: 100%; text-align: start; background: var(--panel); color: var(--ink); border-color: var(--line); border-radius: 6px; padding: 0.9rem 1.1rem; display: grid; gap: 0.35rem; }
+.card:hover b { text-decoration: underline; }
+.tick { display: flex; gap: 0.75rem; align-items: center; min-height: 2.75rem; cursor: pointer; }
+.tick input { width: 1.35rem; height: 1.35rem; flex: none; accent-color: var(--petrol); }
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.75rem; }
+.photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--line); border-radius: 4px; background: #fff; font-size: 0.8125rem; }
+.photos .signature { object-fit: contain; max-width: none; }
+canvas.signature { width: 100%; max-width: 32rem; aspect-ratio: 800 / 260; background: #fff; border: 1px solid var(--ink-soft); border-radius: 4px; touch-action: none; }
+.camera { width: 100%; max-height: 60dvh; background: #000; border-radius: 4px; object-fit: contain; }
+.written { white-space: pre-wrap; overflow-wrap: anywhere; }
+.alarm { padding-block: 0.8rem; border-block-end: 1px solid var(--line); }
+.alarm:last-child { border: 0; }
+.alarm ol { margin-block-start: 0.4rem; }
+.tight { gap: 0.35rem; }
+.step input { flex: 1 1 12rem; }
+.device { margin-block-start: 1.25rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
+.device h3 { font-size: 1rem; font-weight: 600; }
+.bell { text-decoration: none; }
+.bell b { display: inline-block; margin-inline-start: 0.35rem; min-width: 1.4rem; padding-inline: 0.35rem; border-radius: 1rem; background: var(--petrol); color: var(--on-petrol); font-size: 0.8125rem; font-weight: 600; text-align: center; }
+.unsent { max-width: 76rem; margin: 1rem auto 0; }
+[dir="rtl"] .flip { display: inline-block; transform: scaleX(-1); }
+
+.labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; }
+.label { display: flex; gap: 0.75rem; align-items: center; border: 1px solid var(--line); border-radius: 4px; padding: 0.6rem; background: #fff; color: #000; break-inside: avoid; }
+.label > div { display: grid; gap: 0.2rem; min-width: 0; }
+.qr { width: 7.5rem; height: 7.5rem; flex: none; }
+@media print {
+  .bar, .noprint { display: none !important; }
+  body { background: #fff; }
+  main { padding: 0; }
+}

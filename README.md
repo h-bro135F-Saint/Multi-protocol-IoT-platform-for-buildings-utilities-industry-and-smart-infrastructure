@@ -1,7 +1,7 @@
 # IoT platform
 
 One backend, one database and one dashboard for every device, whatever protocol it speaks. It covers
-phases 1 to 6 of the master plan on simulated devices from all nine product families. It needs no hardware.
+phases 1 to 7 of the master plan on simulated devices from all nine product families. It needs no hardware.
 LoRaWAN devices go through a real network server, [ChirpStack](https://www.chirpstack.io), which starts with the rest.
 Modbus and BACnet devices are read by a real [site collector](docs/edge-collector.md), a small program meant for a computer at the site.
 
@@ -28,10 +28,11 @@ Open http://localhost:3000. The password for every demo user is `DEMO_PASSWORD` 
 |---|---|
 | admin@demo.example | Everything, including adding devices, assets and alarm rules, and turning remote control on or off |
 | operator@demo.example | Acknowledge alarms, assign and work on work orders, send commands to devices |
-| technician@demo.example | Acknowledge alarms, work on and close work orders |
+| technician@demo.example | Their own jobs in an app for the phone, which also works without signal |
 | viewer@demo.example | Look only |
 | admin@farm.example | A second customer, who sees only their own tank |
 
+Emails the platform sends arrive in a demo mailbox at http://localhost:8025. None leaves your computer.
 The API and its interactive documentation are at http://localhost:8000/docs.
 
 ## What to watch
@@ -39,10 +40,11 @@ The API and its interactive documentation are at http://localhost:8000/docs.
 The simulator repeats a 12-minute story:
 
 1. The water tank drains. It passes below 20% after about 3 minutes.
-2. After staying low for one minute it raises a critical alarm and a work order. (The plan's example waits five
-   minutes; change it under Alarm rules.)
-3. The tank refills. The alarm clears above 25%, and the work order stays open until someone closes it.
-4. The bin sensor goes silent at minute 7 and raises a separate "not reporting" alarm.
+2. After staying low for one minute it raises a critical alarm and a work order for the technician, and sends emails. (The
+   plan's example waits five minutes; change it under Alarm rules.)
+3. Sign in as the technician in a narrow window. The job asks for two checks, a photo and a note before it can be closed.
+4. The tank refills. The alarm clears above 25%, and the work order stays open until someone closes it.
+5. The bin sensor goes silent at minute 7 and raises a separate "not reporting" alarm.
 
 It also skips, repeats and damages a few messages at random, and sends some impossible values.
 
@@ -80,6 +82,10 @@ docker network disconnect iot-platform_default iot-platform-collector-1
 docker network connect iot-platform_default iot-platform-collector-1
 ```
 
+To see the technician app work without signal, open a job, switch the browser to offline in its developer tools (F12, Network), and
+carry on. Everything is sent once you switch back. Details, and how to set up email and phones:
+[alarms, work orders and the technician app](docs/operations.md).
+
 ## Send a command
 
 Open the car park light controller or the meeting room thermostat and use Remote control. A command is reviewed before it
@@ -115,7 +121,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
 | `infrastructure/` | Settings for the message broker and ChirpStack |
-| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md) |
+| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md) |
 
 ## License
 

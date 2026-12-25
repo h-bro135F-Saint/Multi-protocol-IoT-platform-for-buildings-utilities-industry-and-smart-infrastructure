@@ -139,8 +139,7 @@ def controller(api, network, conn):  # noqa: F811
                name_en="x", name_ar="x", expected_interval_s=10, external_id=f"b-{uuid.uuid4()}",
                wire={"connection_id": network["id"], "address": 205})
     yield made
-    for table in ("alarm_events", "alarms", "work_order_notes", "work_orders", "telemetry_readings", "raw_events", "device_checks"):
-        conn.execute(f"DELETE FROM {table}")
+    conn.execute("TRUNCATE alarms, work_orders, telemetry_readings, raw_events, device_checks CASCADE")
     conn.execute("DELETE FROM rules WHERE name_en = 'point rule'")
     conn.execute("DELETE FROM devices WHERE id = %s", [made["id"]])
 

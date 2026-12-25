@@ -4,6 +4,7 @@ Run as a program, it makes the authority once and the broker's certificate when 
 of one collector; its private key is handed over once and not kept.
 """
 
+import base64
 import ipaddress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -91,5 +92,16 @@ def prepare(broker_folder: Path) -> None:
     _write(broker_folder / "ca.crt", (folder / "ca.crt").read_bytes())
 
 
+def push_key() -> None:
+    """The key that signs notifications to phones. A new one would cut off every phone, so it is made only once."""
+    folder = Path(settings().push_folder)
+    if not (folder / "push.pub").exists():
+        key = ec.generate_private_key(ec.SECP256R1())
+        _write(folder / "push.key", _pem(key))
+        public = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        (folder / "push.pub").write_text(base64.urlsafe_b64encode(public).decode().rstrip("="))
+
+
 if __name__ == "__main__":
     prepare(Path("/broker-tls"))
+    push_key()

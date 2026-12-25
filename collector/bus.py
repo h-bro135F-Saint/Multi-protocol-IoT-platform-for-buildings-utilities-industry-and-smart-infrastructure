@@ -34,7 +34,7 @@ class Bus:
             self.client = AsyncModbusTcpClient(c["host"], port=c["port"], framer=framer, **shared)
         self.connect_limit = max(3.0, timeout)
 
-    async def read(self, unit: int, reads: list[dict]) -> list[dict]:
+    async def read(self, spec: dict) -> dict:
         """Every block of one device, or an error. Never part of a device, so its values belong together."""
         if not self.client.connected:
             try:
@@ -43,7 +43,7 @@ class Bus:
                 raise ReadError("no_connection", str(exc)) from exc
             if not connected:
                 raise ReadError("no_connection")
-        return [await self._block(unit, r["function"], r["start"], r["count"]) for r in reads]
+        return {"blocks": [await self._block(spec["unit"], r["function"], r["start"], r["count"]) for r in spec["reads"]]}
 
     async def _block(self, unit: int, function: int, start: int, count: int) -> dict:
         try:

@@ -26,6 +26,13 @@ return_air_temperature_c: {unit: °C,   min: -10,  max: 60,      kind: gauge,   
 duct_static_pressure_pa: {unit: Pa,    min: -2500, max: 2500,   kind: gauge,   en: Duct static pressure,  ar: الضغط الساكن في المجرى}
 valve_position_pct:     {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Valve position,        ar: وضع الصمام}
 fan_running:            {unit: "",     min: 0,    max: 1,       kind: state,   en: Fan,                   ar: المروحة, states: {0: {en: Stopped, ar: متوقفة}, 1: {en: Running, ar: تعمل}}}
+chilled_water_return_temperature_c: {unit: °C, min: -10, max: 60, kind: gauge, en: Chilled water return,  ar: حرارة رجوع الماء المبرد}
+outdoor_air_temperature_c: {unit: °C,     min: -40,  max: 70,      kind: gauge,   en: Outdoor air temperature, ar: حرارة الهواء الخارجي}
+fan_speed_pct:          {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Fan speed,             ar: سرعة المروحة}
+damper_position_pct:    {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Damper position,       ar: وضع المخمد}
+air_flow_m3_h:          {unit: m³/h,   min: 0,    max: 1.0e+6,  kind: gauge,   en: Air flow,              ar: تدفق الهواء}
+filter_dirty:           {unit: "",     min: 0,    max: 1,       kind: state,   en: Filter,                ar: الفلتر, states: {0: {en: Clean, ar: نظيف}, 1: {en: Needs changing, ar: يحتاج إلى تبديل}}}
+equipment_fault:        {unit: "",     min: 0,    max: 1,       kind: state,   en: Equipment fault,       ar: عطل المعدة, states: {0: {en: OK, ar: سليم}, 1: {en: Fault, ar: عطل}}}
 chilled_water_supply_temperature_c: {unit: °C, min: -10, max: 60, kind: gauge, en: Chilled water supply,  ar: حرارة تغذية الماء المبرد}
 bridge_queue_depth:     {unit: "",     min: 0,    max: 1.0e+6,  kind: gauge,   en: Messages waiting,      ar: الرسائل المنتظرة}
 bridge_errors_total:    {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Bridge errors,         ar: أخطاء المحول}

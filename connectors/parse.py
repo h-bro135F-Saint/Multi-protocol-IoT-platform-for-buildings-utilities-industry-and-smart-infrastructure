@@ -4,10 +4,9 @@ Topics
   application/{app}/device/{devEui}/event/up   LoRaWAN uplink, in the shape ChirpStack v4 publishes
   application/{app}/device/{devEui}/event/...  joins, link status, problems and command results from ChirpStack
   {region}/gateway/{gatewayId}/event/stats     LoRaWAN gateway report, as ChirpStack's gateway bridge sends it
-  collector/{accessId}/data/{deviceId}         registers read by a site collector (collector/)
+  collector/{accessId}/data/{deviceId}         registers or object values read by a site collector
   collector/{accessId}/status                  the collector's own health and that of its devices
-  collector/{accessId}/check                   result of a commissioning test
-  edge/{edgeId}/bacnet/{deviceId}              object values from a site gateway
+  collector/{accessId}/check                   result of a commissioning test or a search
   devices/{deviceId}/telemetry                 device or gateway that speaks MQTT itself
 """
 
@@ -24,8 +23,9 @@ from google.protobuf.message import DecodeError as ProtobufError
 from adapters.common.envelope import DecodeError, NativeMessage
 
 SUBSCRIPTIONS = ["application/+/device/+/event/+", "+/gateway/+/event/stats", "collector/+/data/+", "collector/+/status",
-                 "collector/+/check", "edge/+/bacnet/+", "devices/+/telemetry"]
+                 "collector/+/check", "devices/+/telemetry"]
 MAX_PAYLOAD = 64 * 1024
+MAX_SEARCH = 1024 * 1024  # a controller can have a thousand points
 
 
 @dataclass(frozen=True)
@@ -40,20 +40,20 @@ class LinkEvent:
 
 @dataclass(frozen=True)
 class CheckResult:
-    """Answer of a site collector to a commissioning test."""
+    """Answer of a site collector to a commissioning test or a search."""
 
     body: dict
 
 
 def device_in_topic(topic: str) -> tuple[str, str | None] | None:
-    """(device id, edge collector id) named by a topic, for messages whose content cannot be read."""
+    """(device id, collector access id) named by a topic, for messages whose content cannot be read."""
     match topic.split("/"):
         case ["application", _, "device", device_id, "event", "up"] | ["devices", device_id, "telemetry"]:
             return device_id, None
         case [_, "gateway", gateway_id, "event", "stats"]:
             return gateway_id, None
-        case ["edge", edge_id, "bacnet", device_id] | ["collector", edge_id, "data", device_id]:
-            return device_id, edge_id
+        case ["collector", access_id, "data", device_id]:
+            return device_id, access_id
     return None
 
 
@@ -62,7 +62,7 @@ def _reject_constant(name: str):
 
 
 def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent | CheckResult:
-    if len(payload) > MAX_PAYLOAD:
+    if len(payload) > (MAX_SEARCH if topic.endswith("/check") else MAX_PAYLOAD):
         raise DecodeError("payload too large")
     match topic.split("/"):
         case [_, "gateway", gateway_id, "event", "stats"]:
@@ -87,11 +87,11 @@ def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent | CheckResult
                                      observed_at=body["observed_at"], payload=body)
             case ["collector", _, "check"]:
                 return CheckResult(body)
-            case ["edge" | "collector" as kind, edge_id, _, device_id]:
-                protocol = "bacnet" if kind == "edge" else "modbus"
+            case ["collector", access_id, "data", device_id]:
+                protocol = "bacnet" if "points" in body else "modbus"
                 return NativeMessage(protocol=protocol, external_id=device_id, event_id=body["event_id"],
-                                     observed_at=body["observed_at"], payload=body, gateway_id=edge_id,
-                                     source={"gateway_id": edge_id, "endpoint": str(body.get("endpoint", ""))})
+                                     observed_at=body["observed_at"], payload=body, gateway_id=access_id,
+                                     source={"gateway_id": access_id, "endpoint": str(body.get("endpoint", ""))})
             case ["devices", device_id, "telemetry"]:
                 return NativeMessage(protocol="mqtt", external_id=device_id, event_id=body["event_id"],
                                      observed_at=body["observed_at"], payload=body)

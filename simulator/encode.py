@@ -46,8 +46,7 @@ def read_command(profile: dict, payload: bytes) -> tuple[tuple[str, str], float]
     return (command["metric"], channel), raw * command.get("scale", 1)
 
 
-def message(device: dict, values: dict, at: datetime, edge: str, gateway: str,
-            access: str = "") -> tuple[str, dict]:
+def message(device: dict, values: dict, at: datetime, gateway: str, access: str = "") -> tuple[str, dict]:
     """Returns (topic, body). values is keyed by metric, or by (metric, channel) for two-channel devices."""
     profile = profile_of(device["model_key"])
     ext, when = device["external_id"], at.isoformat()
@@ -68,10 +67,10 @@ def message(device: dict, values: dict, at: datetime, edge: str, gateway: str,
         blocks = [{"function": r["function"], "start": r["start"],
                    "registers": [memory[r["function"], r["start"] + i] for i in range(r["count"])]}
                   for r in register_reads(profile)]
-        return f"collector/{access}/data/{ext}", base | {"endpoint": device["modbus"][0], "blocks": blocks}
-    points = [{"ref": p["ref"], "value": values[p["metric"]]} for p in profile.get("points", [])]
+        return f"collector/{access}/data/{ext}", base | {"endpoint": device["wire"][0], "blocks": blocks}
+    points = [{"ref": p["ref"], "value": values[p["metric"]]} for p in device.get("points") or profile.get("points", [])]
     if profile["protocol"] == "bacnet":
-        return f"edge/{edge}/bacnet/{ext}", base | {"endpoint": "bacnet-ip", "points": points}
+        return f"collector/{access}/data/{ext}", base | {"endpoint": device["wire"][0], "points": points}
     body = base | ({"points": points} if points else {})
     for f in profile["fields"]:
         *parents, leaf = f["path"].split(".")

@@ -4,7 +4,7 @@ import pytest
 from app.engine import check_offline
 from app.ingest import ingest
 
-from tests.samples import SAMPLES, TANK, direct, edge, tank
+from tests.samples import SAMPLES, TANK, direct, tank
 
 
 def device(db, external_id):
@@ -71,7 +71,7 @@ def test_future_timestamp_is_rejected(db, at):
 @pytest.mark.parametrize("topic,payload", [
     ("devices/nobody/telemetry", b'{"event_id": "e", "observed_at": "2026-01-01T00:00:00Z"}'),
     ("devices/nobody/telemetry", b"\x00\xff{"),
-    ("edge/stranger/bacnet/mai-ahu-01", b"{"),
+    ("collector/stranger/data/mai-ahu-01", b"{"),
     ("devices/a\x00b/telemetry", b"{"),
 ])
 def test_unknown_or_garbled_is_quarantined(db, at, topic, payload):
@@ -84,11 +84,6 @@ def test_damaged_message_is_shown_on_its_device(db, at):
     raw = db.execute("SELECT * FROM raw_events").fetchone()
     assert raw["device_id"] == device(db, "conv-riyadh-01")["id"] and raw["payload"] == "\\x00\\xff{"
     assert device(db, "conv-riyadh-01")["last_seen_at"] is None
-
-
-def test_edge_collector_cannot_speak_for_devices_not_linked_to_it(db, at):
-    topic, payload = edge("bacnet", "mai-ahu-01", "e", at(0), edge_id="stranger", points=[])
-    assert ingest(db, topic, payload, at(0)) == "quarantined"
 
 
 def test_low_tank_raises_one_alarm_and_one_job(db, at):

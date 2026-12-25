@@ -19,6 +19,7 @@ from app.network import NetworkUnavailable, network
 
 router = APIRouter(tags=["registry"])
 log = logging.getLogger("registry")
+WIRED = ("modbus", "bacnet")  # read by a site collector
 
 DEVICE_SQL = """
 SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gateway_device_id, d.install,
@@ -33,7 +34,7 @@ SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gatew
                     ORDER BY l.channel, l.metric)
                  FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest,
        to_jsonb(k) - 'device_id' AS link,
-       to_jsonb(mb) - 'device_id' - 'tenant_id' || jsonb_build_object('connection', mc.name) AS modbus,
+       to_jsonb(mb) - 'device_id' - 'tenant_id' || jsonb_build_object('connection', mc.name, 'transport', mc.transport) AS wire,
        coalesce((p.definition->>'collector')::boolean, false) AS collects
 FROM devices d
 JOIN device_models m ON m.key = d.model_key
@@ -42,8 +43,8 @@ JOIN device_profiles p ON p.model_key = d.model_key AND p.version = d.profile_ve
 JOIN sites s ON s.id = d.site_id
 LEFT JOIN assets a ON a.id = d.asset_id
 LEFT JOIN lorawan_links k ON k.device_id = d.id
-LEFT JOIN modbus_devices mb ON mb.device_id = d.id
-LEFT JOIN modbus_connections mc ON mc.id = mb.connection_id
+LEFT JOIN wired_devices mb ON mb.device_id = d.id
+LEFT JOIN site_connections mc ON mc.id = mb.connection_id
 WHERE d.tenant_id = %(tenant)s"""
 
 
@@ -55,9 +56,11 @@ class AssetIn(BaseModel):
     name_ar: str = Field(min_length=1, max_length=200)
 
 
-class ModbusAddress(BaseModel):
+class Wiring(BaseModel):
+    """Where a site collector finds the device: a Modbus unit number or a BACnet device number."""
+
     connection_id: UUID
-    unit_id: int = Field(ge=1, le=255)
+    address: int = Field(ge=0, le=4194302)
 
 
 class DeviceIn(BaseModel):
@@ -72,7 +75,7 @@ class DeviceIn(BaseModel):
     expected_interval_s: int = Field(ge=1, le=7 * 86400)
     join_eui: str = Field("0" * 16, pattern=r"^[0-9A-Fa-f]{16}$")
     app_key: str | None = Field(None, pattern=r"^[0-9A-Fa-f]{32}$")
-    modbus: ModbusAddress | None = None
+    wire: Wiring | None = None
 
 
 class JoinKey(BaseModel):
@@ -87,12 +90,28 @@ class DevicePatch(BaseModel):
     name_ar: str | None = Field(None, min_length=1, max_length=200)
     install: dict[str, float] | None = None
     expected_interval_s: int | None = Field(None, ge=1, le=7 * 86400)
-    modbus: ModbusAddress | None = None
+    wire: Wiring | None = None
+
+
+class Point(BaseModel):
+    """One object of a controller, and what it measures here. value = raw * scale + offset"""
+
+    ref: str = Field(pattern=r"^[A-Za-z0-9/_.-]{1,80},[0-9]{1,7}$")
+    label: str = Field("", max_length=80)
+    metric: str
+    channel: str = Field("", max_length=40)
+    scale: float = Field(1, allow_inf_nan=False)
+    offset: float = Field(0, allow_inf_nan=False)
+    asset_id: UUID | None = None
+
+
+class Points(BaseModel):
+    points: list[Point] = Field(max_length=500)
 
 
 def owned(db, table: str, row_id: Any, tenant_id: str, lock: bool = False) -> dict:
     """Fetches a row only if this tenant owns it. Another tenant's id looks exactly like a missing one."""
-    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "modbus_connections", "device_checks"}
+    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "site_connections", "device_checks"}
     row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s{' FOR UPDATE' * lock}",
                      [row_id, tenant_id]).fetchone()
     if not row:
@@ -168,7 +187,7 @@ def device(device_id: UUID, session: Current, db: Db):
 def _with_capabilities(db, rows: list[dict]) -> list[dict]:
     """Adds each device's mapped points and the metrics it can report."""
     points: dict = {}
-    for p in db.execute("""SELECT device_id, ref, metric, channel, scale FROM device_points
+    for p in db.execute("""SELECT device_id, ref, label, metric, channel, scale, "offset", asset_id FROM device_points
                            WHERE device_id = ANY(%s) ORDER BY ref""", [[r["id"] for r in rows]]).fetchall():
         points.setdefault(p.pop("device_id"), []).append(p)
     for row in rows:
@@ -178,26 +197,29 @@ def _with_capabilities(db, rows: list[dict]) -> list[dict]:
         row["commands"] = [{key: c.get(key) for key in ("kind", "metric", "channels", "options", "min", "max", "step")}
                            for c in profile.get("commands", [])]
         row["joins"] = uses_join(profile)
+        row["mappable"] = "points" in profile
     return rows
 
 
-def _check_gateway(db, gateway_id, protocol: str, tenant_id: str) -> None:
+def _check_gateway(db, gateway_id, tenant_id: str) -> None:
     if gateway_id:
         gateway = owned(db, "devices", gateway_id, tenant_id)
         family = db.execute("SELECT family_key FROM device_models WHERE key = %s", [gateway["model_key"]]).fetchone()
         if family["family_key"] != "gateway":
             raise HTTPException(422, "Choose a gateway")
-    elif protocol == "bacnet":
-        raise HTTPException(422, "A BACnet device needs the gateway it is wired to")
 
 
-def _modbus_gateway(db, address: dict | None, tenant_id: str) -> UUID:
-    """A Modbus device is reached through one of a gateway's connections, which decides the gateway."""
-    if not address:
-        raise HTTPException(422, "A Modbus device needs a connection and its unit number")
-    connection = owned(db, "modbus_connections", address["connection_id"], tenant_id)
-    if connection["transport"] != "tcp" and address["unit_id"] > 247:
-        raise HTTPException(422, "Unit numbers on a serial line go up to 247")
+def _wired_gateway(db, wire: dict | None, protocol: str, tenant_id: str) -> UUID:
+    """A Modbus or BACnet device is reached through one of a gateway's connections, which decides the gateway."""
+    if not wire:
+        raise HTTPException(422, "This device needs a connection and its number there")
+    connection = owned(db, "site_connections", wire["connection_id"], tenant_id)
+    if (connection["transport"] == "bacnet_ip") != (protocol == "bacnet"):
+        raise HTTPException(422, "This connection is for another protocol")
+    if protocol == "modbus" and not 1 <= wire["address"] <= (255 if connection["transport"] == "tcp" else 247):
+        raise HTTPException(422, "Unit numbers go from 1 to 247, and to 255 with Modbus TCP")
+    if connection["own_instance"] == wire["address"]:
+        raise HTTPException(422, "This is the collector's own device number")
     return connection["gateway_device_id"]
 
 
@@ -216,11 +238,11 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
         raise HTTPException(422, "This model has no profile yet, so its data cannot be read")
     definition = profile["definition"]
     values = body.model_dump()
-    if definition["protocol"] == "modbus":
-        values["gateway_device_id"] = _modbus_gateway(db, values["modbus"], session.tenant_id)
-    elif body.modbus:
-        raise HTTPException(422, "This is not a Modbus device")
-    _check_gateway(db, values["gateway_device_id"], definition["protocol"], session.tenant_id)
+    if definition["protocol"] in WIRED:
+        values["gateway_device_id"] = _wired_gateway(db, values["wire"], definition["protocol"], session.tenant_id)
+    elif body.wire:
+        raise HTTPException(422, "This device is not read by a site collector")
+    _check_gateway(db, values["gateway_device_id"], session.tenant_id)
     _check_install(definition, body.install)
     if definition["protocol"] == "lorawan":
         values["external_id"] = body.external_id.lower()
@@ -241,8 +263,8 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
 
 
 def _taken(exc: UniqueViolation) -> HTTPException:
-    if exc.diag.table_name == "modbus_devices":
-        return HTTPException(409, "Another device already uses this unit number on this connection")
+    if exc.diag.table_name == "wired_devices":
+        return HTTPException(409, "Another device already uses this number on this connection")
     return HTTPException(409, "This device identifier is already registered")
 
 
@@ -288,13 +310,53 @@ def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
         [tenant_id, d["site_id"], d["asset_id"], d["gateway_device_id"], d["external_id"], d["model_key"],
          profile["version"], d["name_en"], d["name_ar"], Jsonb(d["install"]), d["expected_interval_s"]]).fetchone()
-    for p in profile["definition"].get("points", []):
-        db.execute("INSERT INTO device_points (device_id, ref, metric, channel, scale) VALUES (%s,%s,%s,%s,%s)",
-                   [row["id"], p["ref"], p["metric"], p.get("channel", ""), p.get("scale", 1)])
-    if d.get("modbus"):
-        db.execute("INSERT INTO modbus_devices (device_id, tenant_id, connection_id, unit_id) VALUES (%s,%s,%s,%s)",
-                   [row["id"], tenant_id, d["modbus"]["connection_id"], d["modbus"]["unit_id"]])
+    insert_points(db, tenant_id, row["id"], profile["definition"].get("points", []))
+    if d.get("wire"):
+        db.execute("INSERT INTO wired_devices (device_id, tenant_id, connection_id, address) VALUES (%s,%s,%s,%s)",
+                   [row["id"], tenant_id, d["wire"]["connection_id"], d["wire"]["address"]])
     return row
+
+
+def insert_points(db, tenant_id, device_id, points: list[dict]) -> None:
+    for p in points:
+        db.execute("""INSERT INTO device_points (tenant_id, device_id, ref, label, metric, channel, scale, "offset", asset_id)
+                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                   [tenant_id, device_id, p["ref"], p.get("label", ""), p["metric"], p.get("channel", ""),
+                    p.get("scale", 1), p.get("offset", 0), p.get("asset_id")])
+
+
+@router.put("/devices/{device_id}/points")
+def set_points(device_id: UUID, body: Points, session: Manager, db: Db):
+    """Replaces the list of points. Readings stored before keep the meaning they had."""
+    row = owned(db, "devices", device_id, session.tenant_id, lock=True)
+    if "points" not in profiles()[(row["model_key"], row["profile_version"])]:
+        raise HTTPException(422, "This model has a fixed list of measurements")
+    points = [p.model_dump() for p in body.points]
+    if any(p["metric"] not in metric_dictionary() for p in points):
+        raise HTTPException(422, "Choose a measurement from the list")
+    if any(p["scale"] == 0 for p in points):
+        raise HTTPException(422, "The factor cannot be zero")
+    if len({p["ref"] for p in points}) < len(points):
+        raise HTTPException(422, "A point is in the list twice")
+    if len({(p["metric"], p["channel"]) for p in points}) < len(points):
+        raise HTTPException(422, "Two points measure the same thing. Give each its own part name")
+    for asset_id in {p["asset_id"] for p in points}:
+        _check_asset(db, asset_id, row["site_id"], session.tenant_id)
+    before = db.execute("SELECT metric, channel, scale, \"offset\", asset_id, ref FROM device_points WHERE device_id = %s",
+                        [device_id]).fetchall()
+    fields = ("metric", "channel", "scale", "offset", "asset_id", "ref")
+    changed = {tuple(p[f] for f in fields) for p in before} ^ {tuple(p[f] for f in fields) for p in points}
+    for rule in db.execute("SELECT id FROM rules WHERE tenant_id = %s AND metric = ANY(%s)",
+                           [session.tenant_id, list({c[0] for c in changed})]).fetchall():
+        reset_rule(db, session.tenant_id, rule["id"], device_id)
+    db.execute("DELETE FROM device_points WHERE device_id = %s", [device_id])
+    insert_points(db, session.tenant_id, device_id, points)
+    # The last value of something no longer read, or read from elsewhere now, is not a current reading.
+    for metric, channel in {c[:2] for c in changed}:
+        db.execute("DELETE FROM latest_device_state WHERE device_id = %s AND metric = %s AND channel = %s",
+                   [device_id, metric, channel])
+    audit(db, session.tenant_id, session.user_id, "device.points", device_id, {"points": len(points)})
+    return device(device_id, session, db)
 
 
 @router.patch("/devices/{device_id}")
@@ -305,23 +367,23 @@ def update_device(device_id: UUID, body: DevicePatch, session: Manager, db: Db):
         raise HTTPException(422, "This cannot be left empty")
     _check_asset(db, changes.get("asset_id"), existing["site_id"], session.tenant_id)
     definition = profiles()[(existing["model_key"], existing["profile_version"])]
-    if definition["protocol"] == "modbus":
+    if definition["protocol"] in WIRED:
         changes.pop("gateway_device_id", None)
-    if "modbus" in changes:
-        if definition["protocol"] != "modbus":
-            raise HTTPException(422, "This is not a Modbus device")
-        changes["gateway_device_id"] = _modbus_gateway(db, changes["modbus"], session.tenant_id)
+    if "wire" in changes:
+        if definition["protocol"] not in WIRED:
+            raise HTTPException(422, "This device is not read by a site collector")
+        changes["gateway_device_id"] = _wired_gateway(db, changes["wire"], definition["protocol"], session.tenant_id)
         try:
             with db.transaction():
-                db.execute("UPDATE modbus_devices SET connection_id = %s, unit_id = %s WHERE device_id = %s",
-                           [changes["modbus"]["connection_id"], changes["modbus"]["unit_id"], device_id])
+                db.execute("UPDATE wired_devices SET connection_id = %s, address = %s WHERE device_id = %s",
+                           [changes["wire"]["connection_id"], changes["wire"]["address"], device_id])
         except UniqueViolation as exc:
             raise _taken(exc) from exc
     new = {**existing, **changes}
     if "gateway_device_id" in changes:
         if changes["gateway_device_id"] == device_id:
             raise HTTPException(422, "A device cannot be its own gateway")
-        _check_gateway(db, changes["gateway_device_id"], definition["protocol"], session.tenant_id)
+        _check_gateway(db, changes["gateway_device_id"], session.tenant_id)
     if "install" in changes:
         _check_install(definition, changes["install"])
     if new["asset_id"] != existing["asset_id"]:

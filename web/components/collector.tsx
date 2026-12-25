@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { FindControllers } from "@/components/bacnet";
 import { Field, text, useSubmit } from "@/components/form";
 import { Pending, Status } from "@/components/ui";
 import { call, useApi } from "@/lib/api";
+import { isNetwork } from "@/lib/bacnet";
 import { useI18n } from "@/lib/i18n";
 import type { Collector, Connection, Device, Transport } from "@/lib/types";
 
@@ -32,7 +34,7 @@ export function CollectorPanel({ device: d, canManage }: { device: Device; canMa
     setEditing(undefined);
     await collector.reload();
   };
-  const place = (c: Connection) => (c.transport === "serial" ? `${c.serial_port}, ${c.baud} ${c.parity}${c.stop_bits}` : `${c.host}:${c.port}`);
+  const place = (c: Connection) => (isNetwork(c) ? `${c.network}, UDP ${c.port}` : c.transport === "serial" ? `${c.serial_port}, ${c.baud} ${c.parity}${c.stop_bits}` : `${c.host}:${c.port}`);
 
   return (
     <>
@@ -66,7 +68,7 @@ export function CollectorPanel({ device: d, canManage }: { device: Device; canMa
         )}
       </section>
       <section className="panel stack">
-        <h2>{t.modbusConnections}</h2>
+        <h2>{t.siteConnections}</h2>
         {!connections.length ? <p className="soft">{t.noConnectionsYet}</p> : (
           <div className="scroll"><table>
             <thead><tr><th>{t.connectionName}</th><th>{t.transport}</th><th>{t.host}</th><th>{t.deviceCount}</th>{canManage && <th />}</tr></thead>
@@ -74,12 +76,13 @@ export function CollectorPanel({ device: d, canManage }: { device: Device; canMa
               <tr key={c.id}>
                 <td>{c.name}</td><td>{t.transports[c.transport]}</td><td><bdi>{place(c)}</bdi></td><td className="num">{number(c.devices ?? 0)}</td>
                 {canManage && <td><span className="row"><button onClick={() => setEditing(c.id)}>{t.editConnection}</button>
-                  {!c.devices && <button disabled={remove.busy} onClick={() => remove.run(async () => { await call(`modbus-connections/${c.id}`, undefined, "DELETE"); await saved(); })}>{t.delete}</button>}</span></td>}
+                  {!c.devices && <button disabled={remove.busy} onClick={() => remove.run(async () => { await call(`connections/${c.id}`, undefined, "DELETE"); await saved(); })}>{t.delete}</button>}</span></td>}
               </tr>
             ))}</tbody>
           </table></div>
         )}
         {remove.problem}
+        {canManage && !editing && connections.filter(isNetwork).map((c) => <FindControllers key={c.id} connection={c} timezone={d.timezone} />)}
         {canManage && (editing
           ? <ConnectionForm key={editing} gateway={d.id} connection={connections.find((c) => c.id === editing)} onSaved={saved} onCancel={() => setEditing(undefined)} />
           : <div><button onClick={() => setEditing("new")}>{t.addConnection}</button></div>)}
@@ -96,9 +99,11 @@ function ConnectionForm({ gateway, connection: c, onSaved, onCancel }: { gateway
       name: text(form, "name"), transport, timeout_ms: Number(form.get("timeout")),
       ...(transport === "serial"
         ? { serial_port: text(form, "serial_port"), baud: Number(form.get("baud")), parity: text(form, "parity"), stop_bits: Number(form.get("stop_bits")) }
-        : { host: text(form, "host"), port: Number(form.get("port")) }),
+        : transport === "bacnet_ip"
+          ? { network: text(form, "network"), port: Number(form.get("port")), own_instance: Number(form.get("own_instance")), bbmd: text(form, "bbmd") || null }
+          : { host: text(form, "host"), port: Number(form.get("port")) }),
     };
-    await (c ? call(`modbus-connections/${c.id}`, body, "PUT") : call(`devices/${gateway}/connections`, body));
+    await (c ? call(`connections/${c.id}`, body, "PUT") : call(`devices/${gateway}/connections`, body));
     await onSaved();
   });
   return (
@@ -115,6 +120,13 @@ function ConnectionForm({ gateway, connection: c, onSaved, onCancel }: { gateway
           <Field label={t.baud}><select name="baud" defaultValue={c?.baud ?? 9600}>{BAUDS.map((b) => <option key={b}>{b}</option>)}</select></Field>
           <Field label={t.parity}><select name="parity" defaultValue={c?.parity ?? "N"}>{(["N", "E", "O"] as const).map((p) => <option key={p} value={p}>{t.parities[p]}</option>)}</select></Field>
           <Field label={t.stopBits}><select name="stop_bits" defaultValue={c?.stop_bits ?? 1}><option>1</option><option>2</option></select></Field>
+        </>
+      ) : transport === "bacnet_ip" ? (
+        <>
+          <Field label={t.network} hint={t.networkHint}><input name="network" required maxLength={18} pattern="[0-9.]+/[0-9]+" placeholder="192.168.1.0/24" defaultValue={c?.network ?? ""} dir="ltr" /></Field>
+          <Field label={t.port}><input name="port" type="number" required min={1} max={65535} defaultValue={c?.port ?? 47808} dir="ltr" /></Field>
+          <Field label={t.ownNumber} hint={t.ownNumberHint}><input name="own_instance" type="number" required min={0} max={4194302} defaultValue={c?.own_instance ?? undefined} dir="ltr" /></Field>
+          <Field label={t.bbmd} hint={t.bbmdHint}><input name="bbmd" maxLength={21} pattern="[0-9.]+(:[0-9]+)?" placeholder="192.168.2.10" defaultValue={c?.bbmd ?? ""} dir="ltr" /></Field>
         </>
       ) : (
         <>

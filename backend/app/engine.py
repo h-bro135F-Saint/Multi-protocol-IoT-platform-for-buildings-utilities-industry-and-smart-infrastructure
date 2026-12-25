@@ -17,16 +17,19 @@ def recovered(rule: dict, value: float) -> bool:
     return value > rule["clear_threshold"] if rule["comparator"] == "lt" else value < rule["clear_threshold"]
 
 
-def evaluate_readings(conn: Connection, device: dict, readings: list, observed_at: datetime) -> None:
+def evaluate_readings(conn: Connection, device: dict, readings: list, observed_at: datetime,
+                      homes: dict) -> None:
+    """homes: the asset of a reading that does not belong to the device's own asset."""
     good = {(m.name, m.channel): m.value for m in readings if m.quality == "good"}
     rules = conn.execute(
         """SELECT * FROM rules WHERE tenant_id = %s AND enabled AND kind = 'threshold'
-           AND metric = ANY(%s) AND (device_id = %s OR asset_id = %s)""",
-        [device["tenant_id"], [name for name, _ in good], device["id"], device["asset_id"]]).fetchall()
+           AND metric = ANY(%s) AND (device_id = %s OR asset_id = ANY(%s))""",
+        [device["tenant_id"], [name for name, _ in good], device["id"], [device["asset_id"], *homes.values()]]).fetchall()
     for rule in rules:
         for (name, channel), value in good.items():
-            if name == rule["metric"]:
-                _evaluate(conn, rule, device, channel, value, observed_at)
+            home = homes.get((name, channel), device["asset_id"])
+            if name == rule["metric"] and (not rule["asset_id"] or rule["asset_id"] == home):
+                _evaluate(conn, rule, {**device, "asset_id": home}, channel, value, observed_at)
 
 
 def _evaluate(conn, rule, device, channel, value, observed_at) -> None:

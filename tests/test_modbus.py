@@ -146,7 +146,7 @@ def test_damaged_reading_is_shown_on_its_device(db, at):
 
 def test_status_updates_gateway_and_devices(db, at):
     def meter():
-        return db.execute("""SELECT m.* FROM modbus_devices m JOIN devices d ON d.id = m.device_id
+        return db.execute("""SELECT m.* FROM wired_devices m JOIN devices d ON d.id = m.device_id
                              WHERE d.external_id = %s""", [METER]).fetchone()
     ok = dict(ok_at=at(8).isoformat(), response_ms=12)
     assert ingest(db, *status(at(10), **ok), at(10)) == "accepted"
@@ -177,7 +177,7 @@ def test_settings_are_sent_until_the_collector_reports_them(conn, api, gateway):
     made = api("POST", f"devices/{gateway}/connections", 201, **TCP)
     dispatcher.run(conn)
     assert len(broker.sent) == 2 and broker.sent[1][1]["revision"] != body["revision"]
-    api("DELETE", f"modbus-connections/{made['id']}", 204)
+    api("DELETE", f"connections/{made['id']}", 204)
 
 
 def test_new_access_replaces_the_old(conn, api, gateway, authority, at):
@@ -202,12 +202,12 @@ def test_who_may_manage_collectors(api, gateway, ids, authority):
     for who, tenant, code in (("operator", "demo", 403), ("admin", "farm", 404)):
         api("POST", f"devices/{gateway}/collector/access", code, who, tenant)
         api("POST", f"devices/{gateway}/connections", code, who, tenant, **TCP)
-        api("PUT", f"modbus-connections/{line['id']}", code, who, tenant, **TCP)
-        api("DELETE", f"modbus-connections/{line['id']}", code, who, tenant)
+        api("PUT", f"connections/{line['id']}", code, who, tenant, **TCP)
+        api("DELETE", f"connections/{line['id']}", code, who, tenant)
     api("GET", f"devices/{gateway}/collector", 404, tenant="farm")
-    assert api("GET", "modbus-connections", tenant="farm") == []
+    assert api("GET", "connections", tenant="farm") == []
     api("POST", f"devices/{ids[METER]}/collector/access", 422)
-    api("DELETE", f"modbus-connections/{line['id']}", 409)
+    api("DELETE", f"connections/{line['id']}", 409)
 
 
 @pytest.mark.parametrize("change", [
@@ -221,19 +221,19 @@ def test_registering_a_modbus_device(api, gateway, ids):
     line = api("POST", f"devices/{gateway}/connections", 201, **SERIAL)
     body = {"site_id": api("GET", "sites")[0]["id"], "model_key": "energy_single_phase_din", "name_en": "x", "name_ar": "x",
             "expected_interval_s": 60, "external_id": f"m-{uuid.uuid4()}"}
-    address = {"connection_id": line["id"], "unit_id": 4}
+    address = {"connection_id": line["id"], "address": 4}
     api("POST", "devices", 422, **body)
-    api("POST", "devices", 422, **body, modbus={**address, "unit_id": 250})
-    api("POST", "devices", 404, **body, modbus={**address, "connection_id": str(uuid.uuid4())})
-    made = api("POST", "devices", 201, **body, modbus=address)
-    assert made["gateway_device_id"] == gateway and (made["modbus"]["connection"], made["modbus"]["unit_id"]) == ("Serial", 4)
-    taken = api("POST", "devices", 409, **{**body, "external_id": "other"}, modbus=address)
-    assert "unit number" in taken["detail"]
-    moved = api("PATCH", f"devices/{made['id']}", modbus={**address, "unit_id": 5}, gateway_device_id=None)
-    assert moved["modbus"]["unit_id"] == 5 and moved["gateway_device_id"] == gateway
-    api("PATCH", f"devices/{ids['a84041000181c001']}", 422, modbus=address)
+    api("POST", "devices", 422, **body, wire={**address, "address": 250})
+    api("POST", "devices", 404, **body, wire={**address, "connection_id": str(uuid.uuid4())})
+    made = api("POST", "devices", 201, **body, wire=address)
+    assert made["gateway_device_id"] == gateway and (made["wire"]["connection"], made["wire"]["address"]) == ("Serial", 4)
+    taken = api("POST", "devices", 409, **{**body, "external_id": "other"}, wire=address)
+    assert "this number" in taken["detail"]
+    moved = api("PATCH", f"devices/{made['id']}", wire={**address, "address": 5}, gateway_device_id=None)
+    assert moved["wire"]["address"] == 5 and moved["gateway_device_id"] == gateway
+    api("PATCH", f"devices/{ids['a84041000181c001']}", 422, wire=address)
     api("DELETE", f"devices/{made['id']}", 204)
-    api("DELETE", f"modbus-connections/{line['id']}", 204)
+    api("DELETE", f"connections/{line['id']}", 204)
 
 
 # Commissioning tests --------------------------------------------------------

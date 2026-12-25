@@ -1,9 +1,9 @@
 # IoT platform
 
 One backend, one database and one dashboard for every device, whatever protocol it speaks. It covers
-phases 1 to 4 of the master plan on simulated devices from all nine product families. It needs no hardware.
+phases 1 to 5 of the master plan on simulated devices from all nine product families. It needs no hardware.
 LoRaWAN devices go through a real network server, [ChirpStack](https://www.chirpstack.io), which starts with the rest.
-Modbus devices are read by a real [site collector](docs/edge-collector.md), a small program meant for a computer at the site.
+Modbus and BACnet devices are read by a real [site collector](docs/edge-collector.md), a small program meant for a computer at the site.
 
 **Everything measured here is simulated.** The data layouts in `adapters/profiles/` were made up for the
 simulator. None of the 38 catalogue models is certified; that needs each manufacturer's datasheet and a test on
@@ -41,9 +41,8 @@ The simulator repeats a 12-minute story:
 1. The water tank drains. It passes below 20% after about 3 minutes.
 2. After staying low for one minute it raises a critical alarm and a work order. (The plan's example waits five
    minutes; change it under Alarm rules.)
-3. The BACnet controller loses its connection for 25 seconds at minute 5, then sends the readings it kept.
-4. The tank refills. The alarm clears above 25%, and the work order stays open until someone closes it.
-5. The bin sensor goes silent at minute 7 and raises a separate "not reporting" alarm.
+3. The tank refills. The alarm clears above 25%, and the work order stays open until someone closes it.
+4. The bin sensor goes silent at minute 7 and raises a separate "not reporting" alarm.
 
 It also skips, repeats and damages a few messages at random, and sends some impossible values.
 
@@ -64,6 +63,10 @@ AppKey to see how that is reported and corrected. Then add a rule for it under A
 A Modbus meter is waiting too. Choose the model Single-phase DIN-rail Modbus meter, identifier `meter-chiller-01`,
 connection "Plant room RS-485 converter" and unit number 12. On its page, "Read the device now" runs the commissioning
 test. Try unit number 13 first to see what a wrong number looks like.
+
+A BACnet controller is waiting as well. On the page of the Plant room IoT gateway, choose "Find controllers" and add number
+205. On its page, choose "List the controller's points", pick the ones to read and say what each one measures. This one
+reports in Fahrenheit, so the platform fills in the conversion.
 
 To see the collector keep readings through an internet outage, cut its connection for a minute or two and watch
 "Readings waiting to be sent" on the page of the Plant room IoT gateway afterwards:
@@ -108,7 +111,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
 | `infrastructure/` | Settings for the message broker and ChirpStack |
-| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector and Modbus](docs/edge-collector.md) |
+| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md) |
 
 ## License
 

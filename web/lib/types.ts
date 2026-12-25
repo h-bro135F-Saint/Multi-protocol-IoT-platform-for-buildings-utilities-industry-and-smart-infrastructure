@@ -1,3 +1,5 @@
+import type { Point } from "./bacnet";
+
 export type Quality = "good" | "out_of_range" | "sensor_fault";
 export type Latest = { metric: string; channel: string; value: number | null; unit: string; quality: Quality; observed_at: string };
 export type Named<K extends string> = { [P in `${K}_en` | `${K}_ar`]: string };
@@ -5,22 +7,23 @@ export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
   id: string; external_id: string; family_key: string; model_status: ModelStatus; protocol: string; headline: string[];
   asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
   timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
-  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; modbus: Modbus | null; collects: boolean; install: Record<string, number>;
+  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; wire: Wire | null; mappable: boolean; points: Point[]; collects: boolean; install: Record<string, number>;
 };
 /** What the LoRaWAN network server knows about a device. */
 export type Link = {
   joined_at: string | null; dev_addr: string | null; margin_db: number | null; battery_pct: number | null; external_power: boolean | null;
   status_at: string | null; problem_code: string | null; problem: string | null; problem_at: string | null;
 };
-/** How a site collector reaches a Modbus device, and whether it answers. */
-export type Modbus = {
-  connection_id: string; connection: string; unit_id: number; ok_at: string | null; response_ms: number | null;
+/** How a site collector reaches a Modbus or BACnet device, and whether it answers. */
+export type Wire = {
+  connection_id: string; connection: string; transport: Transport; address: number; ok_at: string | null; response_ms: number | null;
   problem_code: string | null; problem: string | null; problem_at: string | null; read_ok: number; read_failed: number;
 };
-export type Transport = "tcp" | "rtu_tcp" | "serial";
+export type Transport = "tcp" | "rtu_tcp" | "serial" | "bacnet_ip";
 export type Connection = {
   id: string; gateway_device_id: string; name: string; transport: Transport; host: string | null; port: number | null; serial_port: string | null;
   baud: number | null; parity: "N" | "E" | "O" | null; stop_bits: number | null; timeout_ms: number; devices?: number;
+  network: string | null; own_instance: number | null; bbmd: string | null;
 };
 export type Collector = {
   access: { created_at: string; expires_at: string | null; status_at: string | null; version: string | null; oldest_waiting_at: string | null; settings_applied: boolean } | null;
@@ -28,7 +31,7 @@ export type Collector = {
 };
 export type Check = {
   id: string; created_at: string; finished_at: string | null; status: "pending" | "done" | "failed"; error: string | null; detail: string | null;
-  blocks: { function: number; start: number; registers: number[] }[] | null;
+  blocks: ({ function: number; start: number; registers: number[] } | { ref: string; value: number; fault: boolean })[] | null;
   readings: { name: string; channel: string; value: number | null; unit: string; quality: Quality; displayed?: number }[] | null;
   note: string | null; compared_at: string | null; compared_by: string | null; requested_by: string;
 };

@@ -1,4 +1,4 @@
-"""Site collector: reads Modbus devices on the local network and delivers the readings to the platform.
+"""Site collector: reads Modbus and BACnet devices on the local network and delivers the readings to the platform.
 
 It needs one file, made on the gateway's page in the platform. What to read comes from the platform and is kept on
 disk, so reading goes on without a connection and after a restart.
@@ -20,7 +20,7 @@ from collector.buffer import Buffer
 from collector.poller import Poller, now
 
 log = logging.getLogger("collector")
-VERSION = "1.0"
+VERSION = "1.1"
 IN_FLIGHT = 100
 
 
@@ -107,8 +107,13 @@ class Collector:
         self.wake.set()
 
     async def _answer(self, request: dict) -> None:
-        result = await self.poller.check(request["device"])
-        self.client.publish(f"{self.topic}/check", json.dumps({"check_id": request["check_id"], **result}), qos=1)
+        if "scan_id" in request:
+            name = {"scan_id": request["scan_id"]}
+            result = await self.poller.scan(request["connection"], request.get("instance"))
+        else:
+            name = {"check_id": request["check_id"]}
+            result = await self.poller.check(request["device"])
+        self.client.publish(f"{self.topic}/check", json.dumps({**name, **result}), qos=1)
 
     def _on_delivered(self, mid: int) -> None:
         row = self.in_flight.pop(mid, None)
@@ -158,7 +163,8 @@ class Collector:
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    logging.getLogger("pymodbus").setLevel(logging.CRITICAL)  # its errors are reported here, once per outage
+    for library in ("pymodbus", "bacpypes3"):
+        logging.getLogger(library).setLevel(logging.CRITICAL)  # its errors are reported here, once per outage
     access = json.loads(Path(os.environ.get("COLLECTOR_FILE", "/access/collector.json")).read_text())
     stop = asyncio.Event()
     for name in (signal.SIGTERM, signal.SIGINT):

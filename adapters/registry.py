@@ -135,7 +135,7 @@ def _decode_points(profile: dict, payload: dict, ctx: DeviceContext) -> list[Met
         target = mapping.get(item.get("ref"))
         if target is None or item.get("value") is None:
             continue
-        value = _number(item["value"], str(item["ref"])) * target.get("scale", 1)
+        value = _number(item["value"], str(item["ref"])) * target.get("scale", 1) + target.get("offset", 0)
         out.append(_metric(target["metric"], value, target.get("channel", ""), bool(item.get("fault"))))
     return out
 

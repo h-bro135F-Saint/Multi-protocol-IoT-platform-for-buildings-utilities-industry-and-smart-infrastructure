@@ -15,9 +15,9 @@ from adapters.registry import (
 )
 from connectors.parse import parse
 from simulator.encode import as_bytes, message, profile_of
-from simulator.fleet import EDGE, FLEET, GATEWAY
+from simulator.fleet import FLEET, GATEWAY
 from simulator.physics import measure
-from tests.samples import ACCESS, SAMPLES, TANK, collected, edge, lorawan
+from tests.samples import ACCESS, SAMPLES, TANK, collected, lorawan, pointed
 
 BY_ID = {d["external_id"]: d for d in FLEET}
 
@@ -25,7 +25,7 @@ BY_ID = {d["external_id"]: d for d in FLEET}
 def run(external_id, topic_payload, install=None):
     d = BY_ID[external_id]
     profile = profile_of(d["model_key"])
-    ctx = DeviceContext(d["install"] if install is None else install, profile.get("points", []))
+    ctx = DeviceContext(d["install"] if install is None else install, d.get("points", profile.get("points", [])))
     return profile, decode(profile, parse(*topic_payload), ctx)
 
 
@@ -43,9 +43,9 @@ def test_simulated_device_keeps_the_contract(device, at):
     """Everything a device sends is a known metric, with the dictionary's unit, that its profile declares."""
     d = BY_ID[device]
     when = at(0)
-    topic, body = message(d, measure(d["model_key"], d["install"], when.timestamp(), 100), when, EDGE, GATEWAY, ACCESS)
+    topic, body = message(d, measure(d["model_key"], d["install"], when.timestamp(), 100), when, GATEWAY, ACCESS)
     profile, metrics = run(device, (topic, as_bytes(body)))
-    assert {m.name for m in metrics} == capabilities(profile)
+    assert {m.name for m in metrics} == capabilities(profile, BY_ID[device].get("points"))
     assert all(m.unit == metric_dictionary()[m.name]["unit"] and m.quality == "good" for m in metrics)
 
 
@@ -79,8 +79,8 @@ def test_impossible_value_is_flagged(at):
 
 
 def test_faulty_point_has_no_value(at):
-    _, metrics = run("mai-ahu-01", edge("bacnet", "mai-ahu-01", "e", at(0), points=[
-        {"ref": "analog-input,1", "value": 0, "fault": True}]))
+    _, metrics = run("mai-ahu-01", pointed("mai-ahu-01", "e", at(0),
+        {"ref": "analog-input,1", "value": 0, "fault": True}))
     assert (metrics[0].value, metrics[0].quality) == (None, "sensor_fault")
 
 

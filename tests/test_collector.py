@@ -54,19 +54,19 @@ def test_reads_over_the_network(transport):
     async def go():
         server, port = await served({7: look}, rtu=transport == "rtu_tcp")
         bus = Bus(line(port, transport))
-        assert await bus.read(7, READS) == BLOCKS
+        assert await bus.read({"unit": 7, "reads": READS}) == {"blocks": BLOCKS}
         with pytest.raises(ReadError) as silent:
-            await bus.read(8, READS)
+            await bus.read({"unit": 8, "reads": READS})
         assert silent.value.code == "no_answer"
         with pytest.raises(ReadError) as refused:
-            await bus.read(7, [{"function": 3, "start": 500, "count": 1}])
+            await bus.read({"unit": 7, "reads": [{"function": 3, "start": 500, "count": 1}]})
         assert refused.value.code == "refused" and "exception 2" in refused.value.detail
-        assert await bus.read(7, READS) == BLOCKS  # still usable after errors
+        assert await bus.read({"unit": 7, "reads": READS}) == {"blocks": BLOCKS}  # still usable after errors
         bus.close()
         server.close()
         gone = Bus(line(port, transport))
         with pytest.raises(ReadError) as unreachable:
-            await gone.read(7, READS)
+            await gone.read({"unit": 7, "reads": READS})
         assert unreachable.value.code == "no_connection"
     asyncio.run(go())
 
@@ -90,8 +90,8 @@ def test_a_connection_that_died_silently_is_replaced():
         front = await asyncio.start_server(swallow_the_first, "127.0.0.1", 0)
         bus = Bus(line(front.sockets[0].getsockname()[1]))
         with pytest.raises(ReadError):
-            await bus.read(7, READS)
-        assert await bus.read(7, READS) == BLOCKS and len(opened) == 2
+            await bus.read({"unit": 7, "reads": READS})
+        assert await bus.read({"unit": 7, "reads": READS}) == {"blocks": BLOCKS} and len(opened) == 2
         bus.close()
     asyncio.run(go())
 
@@ -118,7 +118,7 @@ def test_reads_over_a_serial_line():
     async def go():
         bus = Bus({"transport": "serial", "serial_port": os.ttyname(theirs), "baud": 9600, "parity": "N", "stop_bits": 1,
                    "timeout_ms": 1000})
-        assert await bus.read(7, READS) == BLOCKS
+        assert await bus.read({"unit": 7, "reads": READS}) == {"blocks": BLOCKS}
         bus.close()
     asyncio.run(go())
 

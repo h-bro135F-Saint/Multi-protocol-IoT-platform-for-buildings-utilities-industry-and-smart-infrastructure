@@ -3,16 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export class ApiError extends Error {
-  constructor(public status: number) {
+  constructor(public status: number, public detail?: unknown) {
     super(`HTTP ${status}`);
   }
 }
 
-export async function call<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`/api/v1/${path}`, body === undefined ? {} : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+export async function call<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
+  const response = await fetch(`/api/v1/${path}`, body === undefined ? { method } : {
+    method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
-  if (!response.ok) throw new ApiError(response.status);
+  if (!response.ok) {
+    const problem = await response.json().catch(() => undefined);
+    throw new ApiError(response.status, problem?.detail);
+  }
   return response.status === 204 ? (undefined as T) : response.json();
 }
 

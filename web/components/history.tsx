@@ -11,10 +11,19 @@ const RANGES = ["1", "24", "168"] as const;
 const TICK_MS = { "1": 600_000, "24": 4 * 3600_000, "168": 86_400_000 };
 const COLOURS = ["var(--series-1)", "var(--series-2)"];
 
+/** A reading with no neighbour has no line to sit on, so it needs a dot to be seen at all. */
+const lonePoint = (data: Record<string, number | null>[], key: string, colour: string) =>
+  function Dot({ cx, cy, index = 0 }: { cx?: number; cy?: number; index?: number }) {
+    const alone = data[index]?.[key] != null && data[index - 1]?.[key] == null && data[index + 1]?.[key] == null;
+    return alone ? <circle cx={cx} cy={cy} r={3} fill={colour} /> : <g />;
+  };
+
 export function HistoryPanel({ device, metrics, rules }: { device: Device; metrics: Record<string, MetricSpec>; rules: Rule[] }) {
   const { t, lang, number, time, day, reading } = useI18n();
   const names = [...new Set(device.latest.map((l) => l.metric))];
-  const [metric, setMetric] = useState(device.headline.find((h) => names.includes(h)) ?? names[0]);
+  const [chosen, setMetric] = useState<string>();
+  // Worked out on every render: a new device has no readings when its page first opens.
+  const metric = chosen ?? device.headline.find((h) => names.includes(h)) ?? names[0];
   const [hours, setHours] = useState<(typeof RANGES)[number]>("1");
   const [table, setTable] = useState(false);
   const history = useApi<History>(metric ? `telemetry/query?device_id=${device.id}&metric=${metric}&hours=${hours}` : null, hours === "1" ? ["telemetry"] : []);
@@ -80,7 +89,7 @@ export function HistoryPanel({ device, metrics, rules }: { device: Device; metri
               }} />
               {limits.map((r) => <ReferenceLine key={r.id} y={r.threshold!} stroke="var(--ink-soft)" strokeWidth={1.5} strokeDasharray="6 4" ifOverflow="extendDomain"
                 label={{ value: limitName(r), position: "insideBottomLeft", fill: "var(--ink-soft)", fontSize: 13 }} />)}
-              {series.map((s, i) => <Line key={s.channel} dataKey={`avg${s.channel}`} type={spec.kind === "state" ? "stepAfter" : "linear"} stroke={COLOURS[i % 2]} strokeWidth={2} dot={false} activeDot={{ r: 5, stroke: "var(--panel)", strokeWidth: 2 }} connectNulls={false} isAnimationActive={false} />)}
+              {series.map((s, i) => <Line key={s.channel} dataKey={`avg${s.channel}`} type={spec.kind === "state" ? "stepAfter" : "linear"} stroke={COLOURS[i % 2]} strokeWidth={2} dot={lonePoint(data, `avg${s.channel}`, COLOURS[i % 2])} activeDot={{ r: 5, stroke: "var(--panel)", strokeWidth: 2 }} connectNulls={false} isAnimationActive={false} />)}
             </LineChart>
           </ResponsiveContainer>
         </div>

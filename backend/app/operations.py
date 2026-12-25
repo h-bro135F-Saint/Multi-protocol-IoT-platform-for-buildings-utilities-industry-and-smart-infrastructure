@@ -10,6 +10,7 @@ from adapters.registry import metric_dictionary
 from app.auth import Current, Db, Manager, Operator, Technician
 from app.db import audit, notify
 from app.devices import owned
+from app.engine import reset_rule
 
 router = APIRouter(tags=["operations"])
 
@@ -47,16 +48,32 @@ def rules(session: Current, db: Db):
     return db.execute("SELECT * FROM rules WHERE tenant_id = %s ORDER BY name_en", [session.tenant_id]).fetchall()
 
 
+def _check_targets(db, body: RuleIn, tenant_id: str) -> None:
+    if body.asset_id:
+        owned(db, "assets", body.asset_id, tenant_id)
+    if body.device_id:
+        owned(db, "devices", body.device_id, tenant_id)
+
+
 @router.post("/rules", status_code=201)
 def create_rule(body: RuleIn, session: Manager, db: Db):
-    if body.asset_id:
-        owned(db, "assets", body.asset_id, session.tenant_id)
-    if body.device_id:
-        owned(db, "devices", body.device_id, session.tenant_id)
+    _check_targets(db, body, session.tenant_id)
     data = body.model_dump()
     row = db.execute(f"INSERT INTO rules (tenant_id, {', '.join(data)}) VALUES (%s{', %s' * len(data)}) RETURNING *",
                      [session.tenant_id, *data.values()]).fetchone()
     audit(db, session.tenant_id, session.user_id, "rule.create", row["id"])
+    return row
+
+
+@router.put("/rules/{rule_id}")
+def replace_rule(rule_id: UUID, body: RuleIn, session: Manager, db: Db):
+    owned(db, "rules", rule_id, session.tenant_id)
+    _check_targets(db, body, session.tenant_id)
+    data = body.model_dump()
+    row = db.execute(f"UPDATE rules SET {', '.join(f'{key} = %s' for key in data)} WHERE id = %s RETURNING *",
+                     [*data.values(), rule_id]).fetchone()
+    reset_rule(db, session.tenant_id, rule_id)
+    audit(db, session.tenant_id, session.user_id, "rule.update", rule_id)
     return row
 
 
@@ -68,6 +85,8 @@ class RulePatch(BaseModel):
 def update_rule(rule_id: UUID, body: RulePatch, session: Manager, db: Db):
     owned(db, "rules", rule_id, session.tenant_id)
     row = db.execute("UPDATE rules SET enabled = %s WHERE id = %s RETURNING *", [body.enabled, rule_id]).fetchone()
+    if not body.enabled:
+        reset_rule(db, session.tenant_id, rule_id)
     audit(db, session.tenant_id, session.user_id, "rule.update", rule_id, {"enabled": body.enabled})
     return row
 

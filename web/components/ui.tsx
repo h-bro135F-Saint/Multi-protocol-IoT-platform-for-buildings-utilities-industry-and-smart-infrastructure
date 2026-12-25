@@ -24,6 +24,8 @@ export function Severity({ alarm }: { alarm: Pick<Alarm, "severity"> }) {
 export function useErrorText() {
   const { t } = useI18n();
   return (error: unknown) => {
+    const detail = error instanceof ApiError && typeof error.detail === "string" ? error.detail : "";
+    if (detail in t.server) return t.server[detail as keyof typeof t.server];
     const status = error instanceof ApiError ? error.status : 0;
     return { 403: t.errors.forbidden, 404: t.errors.notFound, 409: t.errors.conflict, 422: t.errors.invalid }[status] ?? t.errors.network;
   };

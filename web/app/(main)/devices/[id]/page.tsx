@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { HistoryPanel } from "@/components/history";
+import { DeviceForm } from "@/components/device-form";
 import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import type { Device, MetricSpec, RawEvent, Rule } from "@/lib/types";
-
-const PROTOCOLS: Record<string, string> = { lorawan: "LoRaWAN", modbus: "Modbus", bacnet: "BACnet", mqtt: "MQTT" };
+import { PROTOCOLS } from "@/lib/labels";
+import type { Device, Me, MetricSpec, RawEvent, Rule } from "@/lib/types";
 
 export default function DevicePage() {
   const { id } = useParams<{ id: string }>();
@@ -18,8 +18,10 @@ export default function DevicePage() {
   const raw = useApi<RawEvent[]>(`devices/${id}/raw-events?limit=10`, ["telemetry"]);
   const metrics = useApi<Record<string, MetricSpec>>("metrics");
   const rules = useApi<Rule[]>("rules");
+  const me = useApi<Me>("auth/me").data;
   const d = device.data;
   if (!d || !metrics.data) return <Pending error={device.error ?? metrics.error} />;
+  const canManage = me && ["admin", "manager"].includes(me.role);
   const gateway = all.data?.find((g) => g.id === d.gateway_device_id);
 
   return (
@@ -34,6 +36,8 @@ export default function DevicePage() {
       </div>
       {d.model_status === "simulated" && <p className="notice small">{t.simulatedNote}</p>}
       {device.error && <Pending error={device.error} />}
+
+      {!d.last_seen_at && <p className="notice">{t.waiting}</p>}
 
       <HistoryPanel device={d} metrics={metrics.data} rules={rules.data ?? []} />
 
@@ -59,10 +63,12 @@ export default function DevicePage() {
             <div><dt>{t.identifier}</dt><dd><bdi>{d.external_id}</bdi></dd></div>
             <div><dt>{t.through}</dt><dd>{gateway ? <Link href={`/devices/${gateway.id}`}>{pick(gateway, "name")}</Link> : t.direct}</dd></div>
             <div><dt>{t.profile}</dt><dd>{t.profileVersion(d.profile_version)}</dd></div>
-            <div><dt>{t.interval}</dt><dd>{t.seconds(d.expected_interval_s)}</dd></div>
+            <div><dt>{t.interval}</dt><dd>{t.duration(d.expected_interval_s)}</dd></div>
           </dl>
         </section>
       </div>
+
+      {canManage && <details className="panel"><summary>{t.editDevice}</summary><DeviceForm key={d.id} device={d} onSaved={device.reload} /></details>}
 
       <section className="panel">
         <h2>{t.recentMessages}</h2>

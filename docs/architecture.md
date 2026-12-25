@@ -31,7 +31,8 @@ equipment: control stays off until the plan's safety steps are designed.
 | Device clock over 5 minutes ahead | Rejected, kept for diagnosis |
 | Impossible value | Stored and flagged; ignored by rules and charts |
 | Missing value | Left out. Never stored as zero |
-| Damaged message | Kept on the device's page if the topic names a known device, otherwise in `quarantined_messages` |
+| Damaged message | Kept on the device's page if the topic names a known device, otherwise in `quarantined_messages`, which is emptied after 7 days |
+| Rule edited or turned off, or a device moved to another asset | Its open alarm is cleared and the rule starts judging again from the next message. Work orders stay open |
 | Broker connection lost | The dashboard warns, and devices are not blamed for being silent |
 
 Times are stored in UTC and shown in the site's time zone. The device's time and the server's time are both kept.

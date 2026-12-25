@@ -15,6 +15,12 @@ from app.db import make_pool
 log = logging.getLogger("api")
 
 
+def notify(tenant_id: str, kind: str) -> None:
+    for owner, waiting in list(app.state.streams.values()):
+        if owner == tenant_id:
+            waiting.add(kind)
+
+
 async def listen(app: FastAPI) -> None:
     """Relays database notifications to the open dashboards of the same tenant."""
     while True:
@@ -23,9 +29,7 @@ async def listen(app: FastAPI) -> None:
                 await conn.execute("LISTEN tenant_events")
                 async for note in conn.notifies():
                     event = json.loads(note.payload)
-                    for tenant_id, waiting in list(app.state.streams):
-                        if tenant_id == event["tenant_id"]:
-                            waiting.add(event["kind"])
+                    notify(event["tenant_id"], event["kind"])
         except psycopg.OperationalError:
             log.warning("live updates paused, database unavailable")
             await asyncio.sleep(2)
@@ -35,7 +39,7 @@ async def listen(app: FastAPI) -> None:
 async def lifespan(app: FastAPI):
     app.state.pool = make_pool(settings().database_url)
     app.state.pool.open()
-    app.state.streams = []
+    app.state.streams = {}
     task = asyncio.create_task(listen(app))
     yield
     task.cancel()
@@ -57,8 +61,9 @@ async def stream(request: Request):
     session = await asyncio.to_thread(check)
 
     async def events():
-        entry = (session.tenant_id, set())
-        app.state.streams.append(entry)
+        # Kept under its own key: two dashboards of one customer look equal, so removing by value could close the wrong one.
+        key, entry = object(), (session.tenant_id, set())
+        app.state.streams[key] = entry
         try:
             yield "retry: 3000\n\n"
             idle = 0
@@ -74,7 +79,7 @@ async def stream(request: Request):
                 idle += 1
                 await asyncio.sleep(1)
         finally:
-            app.state.streams.remove(entry)
+            del app.state.streams[key]
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})

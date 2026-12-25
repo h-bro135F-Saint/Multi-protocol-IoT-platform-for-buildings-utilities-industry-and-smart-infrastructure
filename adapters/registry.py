@@ -166,6 +166,30 @@ DECODERS = {"bytes": _decode_bytes, "registers": _decode_registers, "points": _d
 DERIVED = {"tank_level": _tank_level, "bin_fill": _bin_fill}
 
 
+# Measurements an installer enters, and the rule they must satisfy to give a sensible percentage.
+INSTALL_FIELDS = {
+    "tank_level": {"required": ["sensor_height_m", "full_level_m"], "optional": ["capacity_m3"]},
+    "bin_fill": {"required": ["empty_distance_m", "full_distance_m"], "optional": []},
+}
+
+
+def install_error(profile: dict, install: dict) -> str | None:
+    fields = INSTALL_FIELDS.get(profile.get("derived"), {"required": [], "optional": []})
+    if set(install) - set(fields["required"]) - set(fields["optional"]):
+        return "This model does not use one of these measurements"
+    if not install:
+        return None
+    if any(not math.isfinite(v) or v <= 0 for v in install.values()):
+        return "Measurements must be greater than zero"
+    if set(fields["required"]) - set(install):
+        return "A measurement is missing"
+    if "full_level_m" in install and install["full_level_m"] > install["sensor_height_m"]:
+        return "The sensor must be at or above the full level"
+    if "empty_distance_m" in install and install["empty_distance_m"] <= install["full_distance_m"]:
+        return "The empty distance must be larger than the full distance"
+    return None
+
+
 def decode(profile: dict, message: NativeMessage, ctx: DeviceContext) -> list[Metric]:
     if message.protocol != profile["protocol"]:
         raise DecodeError(f"{message.protocol} message for a {profile['protocol']} device")

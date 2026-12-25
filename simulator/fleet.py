@@ -27,6 +27,14 @@ FLEET = [
          name_en="Loading bay bin sensor", name_ar="حساس حاوية منطقة التحميل",
          install={"empty_distance_m": 1.5, "full_distance_m": 0.2}),
 ]
+# Already transmitting but not registered, so they can be added on screen. See the README.
+SPARE = [
+    dict(external_id="a84041000181c101", model_key="water_level_lorawan",
+         install={"sensor_height_m": 2.5, "full_level_m": 2.0, "capacity_m3": 20}),
+    dict(external_id="a84041000181c102", model_key="waste_level",
+         install={"empty_distance_m": 1.2, "full_distance_m": 0.2}),
+    dict(external_id="a84041000181c103", model_key="iaq_8in1_indoor", install={}),
+]
 # A second customer, so tenant separation can be seen and tested.
 OTHER_TENANT = dict(external_id="a84041000181d001", model_key="water_level_lorawan", asset="tank", via=None,
                     name_en="Farm tank sensor", name_ar="حساس خزان المزرعة",

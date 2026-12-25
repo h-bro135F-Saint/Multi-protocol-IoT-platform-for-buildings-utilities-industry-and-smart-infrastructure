@@ -106,3 +106,19 @@ summary { cursor: pointer; color: var(--petrol); }
   .gauges { gap: 1rem; }
   .gauge { width: auto; flex: 1; }
 }
+
+.button { background: var(--petrol); color: var(--on-petrol); padding: 0.4rem 0.9rem; border-radius: 4px; text-decoration: none; }
+.grow { flex: 1 1 14rem; min-width: 0; }
+.form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 1.5rem; align-items: start; margin-block-start: 0.75rem; }
+.field { display: grid; gap: 0.25rem; min-width: 0; }
+.field > span:first-child { font-weight: 500; }
+.field :is(input, select) { width: 100%; }
+.pair { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; }
+.wide, fieldset { grid-column: 1 / -1; }
+fieldset { border: 0; border-block-start: 1px solid var(--line); padding: 1rem 0 0; margin: 0; }
+legend { padding: 0; float: inline-start; width: 100%; font-weight: 600; }
+legend + * { clear: both; }
+.tree ul { list-style: none; margin: 0; padding-inline-start: 1.25rem; border-inline-start: 1px solid var(--line); }
+.tree > ul { padding: 0; border: 0; }
+.tree li { padding-block: 0.3rem; }
+.tree ul:empty { display: none; }

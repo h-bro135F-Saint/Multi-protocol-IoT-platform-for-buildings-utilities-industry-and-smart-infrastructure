@@ -12,7 +12,7 @@ import paho.mqtt.client as mqtt
 
 from adapters.registry import metric_dictionary
 from simulator.encode import as_bytes, message
-from simulator.fleet import EDGE, FLEET, GATEWAY, OTHER_TENANT
+from simulator.fleet import EDGE, FLEET, GATEWAY, OTHER_TENANT, SPARE
 from simulator.physics import measure
 
 log = logging.getLogger("simulator")
@@ -68,6 +68,7 @@ def main() -> None:
         STATE.touch()
 
     started = time.time()
+    fleet += SPARE  # after the history: nobody has registered them yet, so their past would be refused
     held: list[tuple[str, bytes]] = []
     while running:
         now = time.time()

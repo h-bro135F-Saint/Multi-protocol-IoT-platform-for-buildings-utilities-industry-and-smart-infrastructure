@@ -4,13 +4,14 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from psycopg.errors import UniqueViolation
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from adapters.registry import capabilities, metric_dictionary, profiles
+from adapters.registry import INSTALL_FIELDS, capabilities, install_error, metric_dictionary, profiles
 from app.auth import Current, Db, Manager
 from app.db import audit
+from app.engine import reset_rule
 
 router = APIRouter(tags=["registry"])
 
@@ -57,6 +58,7 @@ class DeviceIn(BaseModel):
 
 class DevicePatch(BaseModel):
     asset_id: UUID | None = None
+    gateway_device_id: UUID | None = None
     name_en: str | None = Field(None, min_length=1, max_length=200)
     name_ar: str | None = Field(None, min_length=1, max_length=200)
     install: dict[str, float] | None = None
@@ -89,9 +91,14 @@ def families(session: Current, db: Db):
 
 @router.get("/device-models")
 def models(session: Current, db: Db):
-    return db.execute("""SELECT m.*, (SELECT max(version) FROM device_profiles p WHERE p.model_key = m.key)
-                         AS profile_version FROM device_models m JOIN device_families f ON f.key = m.family_key
+    rows = db.execute("""SELECT m.*, p.version AS profile_version, p.protocol, p.definition->>'derived' AS derived
+                         FROM device_models m JOIN device_families f ON f.key = m.family_key
+                         LEFT JOIN LATERAL (SELECT * FROM device_profiles WHERE model_key = m.key
+                                            ORDER BY version DESC LIMIT 1) p ON true
                          ORDER BY f.position, m.position""").fetchall()
+    for row in rows:
+        row["install_fields"] = INSTALL_FIELDS.get(row.pop("derived"), {"required": [], "optional": []})
+    return rows
 
 
 @router.get("/sites")
@@ -119,7 +126,8 @@ def create_asset(body: AssetIn, session: Manager, db: Db):
 
 @router.get("/devices")
 def devices(session: Current, db: Db):
-    return db.execute(DEVICE_SQL + " ORDER BY f.position, d.name_en", {"tenant": session.tenant_id}).fetchall()
+    rows = db.execute(DEVICE_SQL + " ORDER BY f.position, d.name_en", {"tenant": session.tenant_id}).fetchall()
+    return _with_capabilities(db, rows)
 
 
 @router.get("/devices/{device_id}")
@@ -127,22 +135,47 @@ def device(device_id: UUID, session: Current, db: Db):
     row = db.execute(DEVICE_SQL + " AND d.id = %(id)s", {"tenant": session.tenant_id, "id": device_id}).fetchone()
     if not row:
         raise HTTPException(404, "Not found")
-    row["points"] = db.execute("SELECT ref, metric, channel, scale FROM device_points WHERE device_id = %s ORDER BY ref",
-                               [device_id]).fetchall()
-    row["capabilities"] = sorted(capabilities(profiles()[(row["model_key"], row["profile_version"])], row["points"]))
-    return row
+    return _with_capabilities(db, [row])[0]
+
+
+def _with_capabilities(db, rows: list[dict]) -> list[dict]:
+    """Adds each device's mapped points and the metrics it can report."""
+    points: dict = {}
+    for p in db.execute("""SELECT device_id, ref, metric, channel, scale FROM device_points
+                           WHERE device_id = ANY(%s) ORDER BY ref""", [[r["id"] for r in rows]]).fetchall():
+        points.setdefault(p.pop("device_id"), []).append(p)
+    for row in rows:
+        row["points"] = points.get(row["id"], [])
+        profile = profiles()[(row["model_key"], row["profile_version"])]
+        row["capabilities"] = sorted(capabilities(profile, row["points"]))
+    return rows
+
+
+def _check_gateway(db, gateway_id, protocol: str, tenant_id: str) -> None:
+    if gateway_id:
+        gateway = owned(db, "devices", gateway_id, tenant_id)
+        family = db.execute("SELECT family_key FROM device_models WHERE key = %s", [gateway["model_key"]]).fetchone()
+        if family["family_key"] != "gateway":
+            raise HTTPException(422, "Choose a gateway")
+    elif protocol in ("modbus", "bacnet"):
+        raise HTTPException(422, "A Modbus or BACnet device needs the gateway it is wired to")
+
+
+def _check_install(definition: dict, install: dict) -> None:
+    if problem := install_error(definition, install):
+        raise HTTPException(422, problem)
 
 
 @router.post("/devices", status_code=201)
 def create_device(body: DeviceIn, session: Manager, db: Db):
     owned(db, "sites", body.site_id, session.tenant_id)
     _check_asset(db, body.asset_id, body.site_id, session.tenant_id)
-    if body.gateway_device_id:
-        owned(db, "devices", body.gateway_device_id, session.tenant_id)
     profile = db.execute("SELECT version, definition FROM device_profiles WHERE model_key = %s "
                          "ORDER BY version DESC LIMIT 1", [body.model_key]).fetchone()
     if not profile:
         raise HTTPException(422, "This model has no profile yet, so its data cannot be read")
+    _check_gateway(db, body.gateway_device_id, profile["definition"]["protocol"], session.tenant_id)
+    _check_install(profile["definition"], body.install)
     try:
         with db.transaction():
             row = insert_device(db, session.tenant_id, body.model_dump(), profile)
@@ -169,15 +202,49 @@ def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
 def update_device(device_id: UUID, body: DevicePatch, session: Manager, db: Db):
     existing = owned(db, "devices", device_id, session.tenant_id)
     changes = body.model_dump(exclude_unset=True)
-    if any(value is None for key, value in changes.items() if key != "asset_id"):
-        raise HTTPException(422, "Only the asset can be cleared")
+    if any(value is None for key, value in changes.items() if key not in ("asset_id", "gateway_device_id")):
+        raise HTTPException(422, "This cannot be left empty")
     _check_asset(db, changes.get("asset_id"), existing["site_id"], session.tenant_id)
     new = {**existing, **changes}
-    db.execute("UPDATE devices SET asset_id=%s, name_en=%s, name_ar=%s, install=%s, expected_interval_s=%s WHERE id=%s",
-               [new["asset_id"], new["name_en"], new["name_ar"], Jsonb(new["install"]), new["expected_interval_s"],
+    definition = profiles()[(existing["model_key"], existing["profile_version"])]
+    if "gateway_device_id" in changes:
+        if changes["gateway_device_id"] == device_id:
+            raise HTTPException(422, "A device cannot be its own gateway")
+        _check_gateway(db, changes["gateway_device_id"], definition["protocol"], session.tenant_id)
+    if "install" in changes:
+        _check_install(definition, changes["install"])
+    if new["asset_id"] != existing["asset_id"]:
+        # Rules on the old asset no longer cover this device.
+        for rule in db.execute("SELECT id FROM rules WHERE asset_id = %s AND device_id IS NULL",
+                               [existing["asset_id"]]).fetchall():
+            reset_rule(db, session.tenant_id, rule["id"], device_id)
+    db.execute("""UPDATE devices SET asset_id=%s, gateway_device_id=%s, name_en=%s, name_ar=%s, install=%s,
+                    expected_interval_s=%s WHERE id=%s""",
+               [new["asset_id"], new["gateway_device_id"], new["name_en"], new["name_ar"], Jsonb(new["install"]), new["expected_interval_s"],
                 device_id])
     audit(db, session.tenant_id, session.user_id, "device.update", device_id, {"fields": sorted(changes)})
     return device(device_id, session, db)
+
+
+def _delete_unused(db, session, table: str, row_id) -> None:
+    owned(db, table, row_id, session.tenant_id)
+    try:
+        with db.transaction():
+            db.execute(f"DELETE FROM {table} WHERE id = %s", [row_id])
+    except ForeignKeyViolation as exc:
+        raise HTTPException(409, "This is in use or has history, so it cannot be deleted") from exc
+    audit(db, session.tenant_id, session.user_id, f"{table}.delete", row_id)
+
+
+@router.delete("/devices/{device_id}", status_code=204)
+def delete_device(device_id: UUID, session: Manager, db: Db):
+    """Only for a device registered by mistake. One that has sent data keeps its history."""
+    _delete_unused(db, session, "devices", device_id)
+
+
+@router.delete("/assets/{asset_id}", status_code=204)
+def delete_asset(asset_id: UUID, session: Manager, db: Db):
+    _delete_unused(db, session, "assets", asset_id)
 
 
 @router.get("/devices/{device_id}/raw-events")

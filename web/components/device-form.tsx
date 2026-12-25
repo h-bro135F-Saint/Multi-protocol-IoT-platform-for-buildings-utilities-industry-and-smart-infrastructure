@@ -1,0 +1,101 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Duration, Field, Names, readDuration, text, useSubmit } from "@/components/form";
+import { Pending } from "@/components/ui";
+import { call, useApi } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
+import type { Asset, Device, Family, Model, Site } from "@/lib/types";
+
+export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () => void }) {
+  const { t, pick } = useI18n();
+  const router = useRouter();
+  const sites = useApi<Site[]>("sites");
+  const assets = useApi<Asset[]>("assets");
+  const devices = useApi<Device[]>("devices");
+  const models = useApi<Model[]>("device-models");
+  const families = useApi<Family[]>("device-families");
+  const [modelKey, setModelKey] = useState(device?.model_key ?? "");
+  const [chosenSite, setSite] = useState(device?.site_id ?? "");
+  const siteId = chosenSite || (sites.data?.[0]?.id ?? "");
+  const model = models.data?.find((m) => m.key === modelKey);
+  const fields = model ? [...model.install_fields.required, ...model.install_fields.optional] : [];
+
+  const { busy, done, run, onSubmit, problem } = useSubmit(async (form) => {
+    const install = Object.fromEntries(fields.filter((f) => text(form, f)).map((f) => [f, Number(form.get(f))]));
+    const shared = {
+      name_en: text(form, "name_en"), name_ar: text(form, "name_ar"), asset_id: text(form, "asset_id") || null,
+      gateway_device_id: text(form, "gateway") || null, expected_interval_s: readDuration(form, "interval"), install,
+    };
+    if (device) {
+      await call(`devices/${device.id}`, shared, "PATCH");
+      onSaved?.();
+    } else {
+      const made = await call<Device>("devices", { ...shared, site_id: siteId, model_key: modelKey, external_id: text(form, "external_id") });
+      router.push(`/devices/${made.id}`);
+    }
+  });
+
+  if (!sites.data || !assets.data || !devices.data || !models.data || !families.data)
+    return <Pending error={sites.error ?? assets.error ?? devices.error ?? models.error ?? families.error} />;
+  const wired = model?.protocol === "modbus" || model?.protocol === "bacnet";
+  const gateways = devices.data.filter((g) => g.family_key === "gateway" && g.id !== device?.id);
+
+  return (
+    <form className="form" onSubmit={onSubmit}>
+      {!device && (
+        <>
+          <Field label={t.model} hint={t.onlyProfiled}>
+            <select required value={modelKey} onChange={(e) => setModelKey(e.target.value)}>
+              <option value="">{t.chooseModel}</option>
+              {families.data.map((f) => (
+                <optgroup key={f.key} label={pick(f, "name")}>
+                  {models.data!.filter((m) => m.family_key === f.key && m.profile_version).map((m) => <option key={m.key} value={m.key}>{pick(m, "name")}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+          <Field label={t.identifier} hint={t.identifierHint}><input name="external_id" required maxLength={64} pattern="[A-Za-z0-9._:\-]+" dir="ltr" /></Field>
+        </>
+      )}
+      <Names en={device?.name_en} ar={device?.name_ar} />
+      {!device && sites.data.length > 1 && (
+        <Field label={t.site}><select value={siteId} onChange={(e) => setSite(e.target.value)}>{sites.data.map((s) => <option key={s.id} value={s.id}>{pick(s, "name")}</option>)}</select></Field>
+      )}
+      <Field label={t.asset}>
+        <select name="asset_id" key={siteId} defaultValue={device?.asset_id ?? ""}>
+          <option value="">{t.none}</option>
+          {assets.data.filter((a) => a.site_id === siteId).map((a) => <option key={a.id} value={a.id}>{pick(a, "name")}</option>)}
+        </select>
+      </Field>
+      <Field label={t.through}>
+        <select name="gateway" required={wired} defaultValue={device?.gateway_device_id ?? ""}>
+          <option value="">{wired ? t.server["Choose a gateway"] : t.direct}</option>
+          {gateways.map((g) => <option key={g.id} value={g.id}>{pick(g, "name")}</option>)}
+        </select>
+      </Field>
+      <Duration name="interval" label={t.interval} seconds={device?.expected_interval_s ?? 600} min={0.01} />
+      {fields.length > 0 && (
+        <fieldset key={modelKey}>
+          <legend>{t.install}</legend>
+          <p className="soft small">{t.installHint}</p>
+          <div className="form">
+            {fields.map((f) => <Field key={f} label={t.installFields[f] ?? f}><input name={f} type="number" min="0" step="any" defaultValue={device?.install[f]} dir="ltr" /></Field>)}
+          </div>
+        </fieldset>
+      )}
+      <div className="wide row">
+        <button className="primary" disabled={busy}>{device ? t.save : t.addDevice}</button>
+        {device && done && <span role="status">{t.saved}</span>}
+        {problem}
+      </div>
+      {device && !device.last_seen_at && (
+        <div className="wide row">
+          <button type="button" disabled={busy} onClick={() => run(async () => { await call(`devices/${device.id}`, undefined, "DELETE"); router.push("/devices"); })}>{t.delete}</button>
+          <span className="soft small">{t.neverReported}</span>
+        </div>
+      )}
+    </form>
+  );
+}

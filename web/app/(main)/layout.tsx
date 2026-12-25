@@ -10,8 +10,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const { t, lang, pick } = useI18n();
   const path = usePathname();
   const me = useApi<Me>("auth/me").data;
-  const links = [["/", t.nav.overview], ["/alarms", t.nav.alarms], ["/work-orders", t.nav.workOrders], ["/catalogue", t.nav.catalogue]];
-  const current = (href: string) => (href === "/" ? path === "/" || path.startsWith("/devices") : path.startsWith(href));
+  const links = [["/", t.nav.overview], ["/devices", t.nav.devices], ["/assets", t.nav.assets], ["/alarms", t.nav.alarms], ["/rules", t.nav.rules], ["/work-orders", t.nav.workOrders], ["/catalogue", t.nav.catalogue]];
+  const current = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
     <>
       <header className="bar">

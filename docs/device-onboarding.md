@@ -2,11 +2,14 @@
 
 ## A new unit of a model that already has a profile
 
-Use `POST /api/v1/devices` (try it at http://localhost:8000/docs) as an admin or manager. It appears on the
-dashboard at once. Tanks and bins need their measurements in `install`, or no percentage is shown:
+Open Devices and choose Add device, as an admin or manager. (`POST /api/v1/devices` does the same.) It appears on
+the dashboard at once. Modbus and BACnet devices need their gateway registered first. Tanks and bins need their
+measurements, or no percentage is shown:
 
 - Tank: `sensor_height_m` (sensor above the floor), `full_level_m`, and optionally `capacity_m3`
 - Bin: `empty_distance_m`, `full_distance_m`
+
+A device can be deleted only until it sends its first message. After that its history is kept.
 
 ## A new model
 

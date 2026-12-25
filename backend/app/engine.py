@@ -1,6 +1,6 @@
 """Rules engine: decides when an alarm opens and clears, and raises one work order per incident."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from psycopg import Connection
 
@@ -98,6 +98,21 @@ def open_alarm(conn, rule, device, channel, value, at) -> None:
         conn.execute("UPDATE alarms SET work_order_id = %s WHERE id = %s",
                      [_work_order_for(conn, rule, device, channel, at), alarm["id"]])
     notify(conn, tenant, "alarm")
+
+
+def reset_rule(conn, tenant, rule_id, device_id=None) -> None:
+    """Ends what a rule was tracking after the rule or the device's place changed.
+
+    Without this an alarm could stay open for ever, because nothing would judge it again. If the problem is still
+    there the rule raises it afresh, joined to the same unfinished work order.
+    """
+    now = datetime.now(UTC)
+    for alarm in conn.execute(
+            """SELECT id FROM alarms WHERE rule_id = %(r)s AND status <> 'cleared'
+               AND (%(d)s::uuid IS NULL OR device_id = %(d)s)""", {"r": rule_id, "d": device_id}).fetchall():
+        clear_alarm(conn, tenant, alarm["id"], now, None)
+    conn.execute("DELETE FROM rule_states WHERE rule_id = %(r)s AND (%(d)s::uuid IS NULL OR device_id = %(d)s)",
+                 {"r": rule_id, "d": device_id})
 
 
 def _work_order_for(conn, rule, device, channel, at):

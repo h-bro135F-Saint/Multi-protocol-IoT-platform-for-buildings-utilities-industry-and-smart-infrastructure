@@ -22,6 +22,7 @@ from connectors.parse import SUBSCRIPTIONS
 
 log = logging.getLogger("worker")
 CHECK_EVERY_S = 5
+QUARANTINE_DAYS = 7
 # After a start or reconnect, wait for the backlog before calling any device silent.
 SETTLE_S = 20
 
@@ -61,7 +62,9 @@ class Worker:
             try:
                 with self.pool.connection() as conn:
                     outcome = ingest(conn, message.topic, message.payload)
-                if outcome not in ("accepted", "duplicate"):
+                if outcome == "quarantined":
+                    log.debug("quarantined message on %s", message.topic)
+                elif outcome == "rejected":
                     log.warning("%s message on %s", outcome, message.topic)
                 break
             except (psycopg.OperationalError, PoolTimeout) as exc:
@@ -90,6 +93,8 @@ class Worker:
                     """INSERT INTO worker_heartbeat VALUES ('ingest', %s, %s) ON CONFLICT (name)
                        DO UPDATE SET beat_at = excluded.beat_at, broker_connected = excluded.broker_connected""",
                     [now, connected])
+                conn.execute("DELETE FROM quarantined_messages WHERE received_at < now() - make_interval(days => %s)",
+                             [QUARANTINE_DAYS])
                 # With no broker every device looks silent; that is our fault, not theirs.
                 if settled:
                     check_offline(conn, now)

@@ -5,11 +5,13 @@ export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
   id: string; external_id: string; family_key: string; model_status: ModelStatus; protocol: string; headline: string[];
   asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
   timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
-  latest: Latest[];
+  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; install: Record<string, number>;
 };
+export type Site = Named<"name"> & { id: string; timezone: string };
+export type Asset = Named<"name"> & { id: string; site_id: string; parent_id: string | null; asset_type: string };
 export type Family = Named<"name"> & { key: string };
 export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified";
-export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus };
+export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus; profile_version: number | null; protocol: string | null; install_fields: { required: string[]; optional: string[] } };
 export type MetricSpec = { unit: string; kind: "gauge" | "counter" | "state"; en: string; ar: string; states?: Record<string, { en: string; ar: string }> };
 export type Overview = {
   devices: { total: number; online: number }; alarms: { open: number; critical: number };
@@ -28,7 +30,7 @@ export type WorkOrder = Named<"title"> & {
   closed_at: string | null; alarm_open: boolean;
   notes: { id: number; kind: "note" | "status" | "assignment"; body: string; author: string | null; created_at: string }[];
 };
-export type Rule = { id: string; kind: string; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean };
+export type Rule = Named<"name"> & { id: string; kind: "threshold" | "offline"; severity: Alarm["severity"]; duration_s: number; clear_threshold: number | null; create_work_order: boolean; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean };
 export type Me = Named<"tenant"> & { name: string; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
 export type RawEvent = { id: number; topic: string; payload: string; received_at: string; status: "accepted" | "rejected"; error: string | null; duplicate_count: number };
 export type History = { bucket_s: number; start: string; end: string; series: { channel: string; points: { at: string; avg: number | null; min: number | null; max: number | null }[] }[] };

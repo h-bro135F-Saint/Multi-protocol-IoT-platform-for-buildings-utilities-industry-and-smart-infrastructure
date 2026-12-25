@@ -57,7 +57,7 @@ export default function ModelPage() {
       {m.checks && (
         <section className="panel">
           <h2>{t.supportChecks}</h2>
-          <div className="scroll"><table><tbody>{Object.entries(m.checks).map(([check, state]) => (
+          <div className="scroll"><table className="wrap"><tbody>{Object.entries(m.checks).map(([check, state]) => (
             <tr key={check}><td>{t.checkNames[check]}</td><td><Status tone={TONES[state]}>{t.checkStates[state]}</Status></td></tr>
           ))}</tbody></table></div>
         </section>

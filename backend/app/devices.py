@@ -246,7 +246,8 @@ def _with_capabilities(db, rows: list[dict]) -> list[dict]:
         row["commands"] = [command_summary(c) for c in profile.get("commands", [])]
         row["joins"] = uses_join(profile)
         row["mappable"] = "points" in profile
-        row["headline"] = row["headline"] or list(dict.fromkeys(p["metric"] for p in row["points"]))[:2]
+        # A module's usual measurements may not be the ones mapped at this installation.
+        row["headline"] = [h for h in row["headline"] or [] if h in row["capabilities"]] or list(dict.fromkeys(p["metric"] for p in row["points"]))[:2]
     return rows
 
 

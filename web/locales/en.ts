@@ -249,7 +249,7 @@ export const en = {
   replaceDevice: "Replace device",
   replaceIntro: "Use this when a new unit of the same model takes the place of a broken one. The history, alarm rules and asset stay. The old unit is no longer accepted, and remote control is switched off until it is approved again.",
   newIdentifier: "Identifier of the new unit",
-  replaced: "Replaced. Waiting for the new unit's first message.",
+  replaced: "Replaced. Its first message shows that the new unit works.",
   earlierUnits: "Earlier units",
   untilDay: (day: string) => `until ${day}`,
   joinEui: "JoinEUI (also called AppEUI)",

@@ -134,6 +134,11 @@ def test_longest_messages_fit_the_slowest_data_rate(at):
             assert len(data) <= 51, model
 
 
+def test_every_unit_has_something_to_show_on_the_dashboard(client, login):
+    for d in client.get("/api/v1/devices", headers=login()).json():
+        assert set(d["headline"]) & set(d["capabilities"]), d["name_en"]
+
+
 def test_simulated_counters_never_run_backwards():
     for d in FLEET:
         counters = {}

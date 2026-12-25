@@ -1,0 +1,177 @@
+"""Loads device profiles and turns native payloads into standard metrics.
+
+Adding a device model normally means adding one YAML file to profiles/ plus test samples. A changed
+register map or payload is a new version file; old versions stay so history is never reinterpreted.
+"""
+
+import math
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+
+from adapters.common.envelope import DecodeError, Metric, NativeMessage
+
+ROOT = Path(__file__).parent
+WIDTH = {"u8": 1, "i8": 1, "u16": 2, "i16": 2, "u32": 4, "i32": 4}
+
+
+@dataclass(frozen=True)
+class DeviceContext:
+    """Per-installation facts a decoder needs: tank geometry, mapped points."""
+
+    install: dict = field(default_factory=dict)
+    points: list[dict] = field(default_factory=list)
+
+
+@lru_cache
+def metric_dictionary() -> dict[str, dict]:
+    return yaml.safe_load((ROOT / "common" / "metrics.yaml").read_text(encoding="utf-8"))
+
+
+@lru_cache
+def profiles() -> dict[tuple[str, int], dict]:
+    found = {}
+    for path in sorted((ROOT / "profiles").glob("*.yaml")):
+        p = yaml.safe_load(path.read_text(encoding="utf-8"))
+        found[(p["model"], p["version"])] = p
+    return found
+
+
+def capabilities(profile: dict, points: list[dict] | None = None) -> set[str]:
+    """Every metric a device with this profile may report."""
+    mapped = profile.get("points", []) if points is None else points
+    names = {f["metric"] for f in profile.get("fields", [])} | {p["metric"] for p in mapped}
+    names |= set(profile.get("derived_metrics", []))
+    if profile["protocol"] == "lorawan":
+        names |= {"signal_rssi_dbm", "signal_snr_db"}
+    return names
+
+
+def _metric(name: str, value: float, channel: str = "", fault: bool = False) -> Metric:
+    spec = metric_dictionary()[name]
+    if fault or not math.isfinite(value):
+        return Metric(name=name, value=None, unit=spec["unit"], channel=channel, quality="sensor_fault")
+    ok = spec["min"] <= value <= spec["max"]
+    if spec["kind"] == "state":
+        ok = ok and float(value).is_integer()
+    return Metric(name=name, value=round(value, 6), unit=spec["unit"], channel=channel,
+                  quality="good" if ok else "out_of_range")
+
+
+def _number(raw, where: str) -> float:
+    if isinstance(raw, bool):
+        return float(raw)
+    if not isinstance(raw, (int, float)):
+        raise DecodeError(f"{where} is not a number")
+    return float(raw)
+
+
+def _read_int(data: bytes, offset: int, kind: str) -> int:
+    return int.from_bytes(data[offset:offset + WIDTH[kind]], "big", signed=kind[0] == "i")
+
+
+def _decode_fields(profile: dict, data: bytes, position: str, step: int) -> list[Metric]:
+    out = []
+    for f in profile["fields"]:
+        raw = _read_int(data, (f[position] - profile.get("start", 0)) * step, f["type"])
+        if raw == f.get("missing"):
+            continue
+        out.append(_metric(f["metric"], raw * f.get("scale", 1), f.get("channel", "")))
+    return out
+
+
+def _decode_bytes(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
+    if payload.get("f_port") != profile["f_port"]:
+        raise DecodeError(f"unexpected fPort {payload.get('f_port')}")
+    try:
+        data = bytes.fromhex(payload["hex"])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise DecodeError("payload is not valid bytes") from exc
+    if len(data) != profile["length"]:
+        raise DecodeError(f"expected {profile['length']} bytes, got {len(data)}")
+    return _decode_fields(profile, data, "offset", 1)
+
+
+def _decode_registers(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
+    regs = payload.get("registers")
+    if payload.get("function") != profile["unit_function"] or payload.get("start") != profile["start"]:
+        raise DecodeError("register block does not match the profile")
+    if not isinstance(regs, list) or len(regs) != profile["count"]:
+        raise DecodeError(f"expected {profile['count']} registers")
+    if not all(type(r) is int and 0 <= r <= 0xFFFF for r in regs):
+        raise DecodeError("register value outside 0..65535")
+    # Big-endian words, high word first.
+    return _decode_fields(profile, b"".join(r.to_bytes(2, "big") for r in regs), "address", 2)
+
+
+def _decode_points(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
+    points = payload.get("points")
+    if not isinstance(points, list):
+        raise DecodeError("points list missing")
+    mapping = {p["ref"]: p for p in ctx.points}
+    out = []
+    for item in points:
+        if not isinstance(item, dict):
+            raise DecodeError("point is not an object")
+        target = mapping.get(item.get("ref"))
+        if target is None or item.get("value") is None:
+            continue
+        value = _number(item["value"], str(item["ref"])) * target.get("scale", 1)
+        out.append(_metric(target["metric"], value, target.get("channel", ""), bool(item.get("fault"))))
+    return out
+
+
+def _decode_json(profile: dict, payload: dict, ctx: DeviceContext) -> list[Metric]:
+    out = []
+    for f in profile["fields"]:
+        node = payload
+        for key in f["path"].split("."):
+            node = node.get(key) if isinstance(node, dict) else None
+        if node is None:
+            continue
+        out.append(_metric(f["metric"], _number(node, f["path"]) * f.get("scale", 1), f.get("channel", "")))
+    if "points" in payload:
+        out += _decode_points(profile, payload, ctx)
+    return out
+
+
+def _distance(metrics: list[Metric]) -> float | None:
+    return next((m.value for m in metrics if m.name == "distance_m" and m.quality == "good"), None)
+
+
+def _tank_level(metrics: list[Metric], install: dict) -> list[Metric]:
+    """Vertical-sided tank. Without the installed height and full level, no percentage is invented."""
+    d, mount, full = _distance(metrics), install.get("sensor_height_m"), install.get("full_level_m")
+    if d is None or not mount or not full:
+        return []
+    level = mount - d
+    out = [_metric("level_m", level), _metric("level_pct", level / full * 100)]
+    if install.get("capacity_m3"):
+        out.append(_metric("volume_m3", level / full * install["capacity_m3"]))
+    return out
+
+
+def _bin_fill(metrics: list[Metric], install: dict) -> list[Metric]:
+    d, empty, full = _distance(metrics), install.get("empty_distance_m"), install.get("full_distance_m")
+    if d is None or empty is None or full is None or empty <= full:
+        return []
+    # Waste piled above the "full" line or an uneven bin floor is normal, so the ends are clamped.
+    return [_metric("fill_pct", min(100.0, max(0.0, (empty - d) / (empty - full) * 100)))]
+
+
+DECODERS = {"bytes": _decode_bytes, "registers": _decode_registers, "points": _decode_points,
+            "json": _decode_json}
+DERIVED = {"tank_level": _tank_level, "bin_fill": _bin_fill}
+
+
+def decode(profile: dict, message: NativeMessage, ctx: DeviceContext) -> list[Metric]:
+    if message.protocol != profile["protocol"]:
+        raise DecodeError(f"{message.protocol} message for a {profile['protocol']} device")
+    metrics = DECODERS[profile["decoder"]](profile, message.payload, ctx)
+    if "derived" in profile:
+        metrics += DERIVED[profile["derived"]](metrics, ctx.install)
+    if not metrics:
+        raise DecodeError("no usable readings in the message")
+    return metrics + [_metric(name, value) for name, value in message.link_metrics.items()]

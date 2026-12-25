@@ -1,0 +1,127 @@
+"""Ingestion worker: reads the broker, stores readings, watches for silent devices.
+
+A message is acknowledged to the broker only after its database transaction commits. If the worker or the
+database stops, the broker keeps the message and delivers it again; duplicates are recognised by event id.
+"""
+
+import logging
+import queue
+import signal
+import time
+from datetime import UTC, datetime
+
+import paho.mqtt.client as mqtt
+import psycopg
+from psycopg_pool import PoolTimeout
+
+from app.config import settings
+from app.db import make_pool
+from app.engine import check_offline
+from app.ingest import ingest, quarantine
+from connectors.parse import SUBSCRIPTIONS
+
+log = logging.getLogger("worker")
+CHECK_EVERY_S = 5
+# After a start or reconnect, wait for the backlog before calling any device silent.
+SETTLE_S = 20
+
+
+class Worker:
+    def __init__(self):
+        self.pool = make_pool(settings().database_url, 2)
+        self.inbox: queue.Queue = queue.Queue()
+        self.session = 0
+        self.connected_at: float | None = None
+        self.running = True
+        # A fixed client id with clean_session off makes the broker queue messages while we are away.
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="iot-ingest-worker",
+                                  clean_session=False, manual_ack=True)
+        self.client.username_pw_set(settings().mqtt_username, settings().mqtt_password)
+        self.client.on_connect = self._on_connect
+        self.client.on_disconnect = self._on_disconnect
+        self.client.on_message = lambda c, u, m: self.inbox.put((self.session, m))
+
+    def _on_connect(self, client, userdata, flags, reason, properties):
+        if reason.is_failure:
+            log.error("broker refused the connection: %s", reason)
+            return
+        client.subscribe([(t, 1) for t in SUBSCRIPTIONS])
+        self.connected_at = time.monotonic()
+        log.info("connected to broker")
+
+    def _on_disconnect(self, client, userdata, flags, reason, properties):
+        # Unacknowledged messages come again in the next session, so queued copies are dropped.
+        self.session += 1
+        self.connected_at = None
+        log.warning("disconnected from broker: %s", reason)
+
+    def handle(self, message: mqtt.MQTTMessage) -> None:
+        delay = 1
+        while self.running:
+            try:
+                with self.pool.connection() as conn:
+                    outcome = ingest(conn, message.topic, message.payload)
+                if outcome not in ("accepted", "duplicate"):
+                    log.warning("%s message on %s", outcome, message.topic)
+                break
+            except (psycopg.OperationalError, PoolTimeout) as exc:
+                log.warning("database unavailable, retrying in %ss: %s", delay, type(exc).__name__)
+                time.sleep(delay)
+                delay = min(delay * 2, 15)
+            except Exception as exc:  # one bad message must not stop the others
+                log.exception("could not process message on %s", message.topic)
+                try:
+                    with self.pool.connection() as conn:
+                        quarantine(conn, message.topic, message.payload, f"internal error: {type(exc).__name__}")
+                    break
+                except psycopg.OperationalError:
+                    continue
+        else:
+            return
+        self.client.ack(message.mid, message.qos)
+
+    def housekeeping(self) -> None:
+        connected = self.connected_at is not None
+        settled = connected and time.monotonic() - self.connected_at > SETTLE_S and self.inbox.empty()
+        try:
+            with self.pool.connection(timeout=5) as conn:
+                now = datetime.now(UTC)
+                conn.execute(
+                    """INSERT INTO worker_heartbeat VALUES ('ingest', %s, %s) ON CONFLICT (name)
+                       DO UPDATE SET beat_at = excluded.beat_at, broker_connected = excluded.broker_connected""",
+                    [now, connected])
+                # With no broker every device looks silent; that is our fault, not theirs.
+                if settled:
+                    check_offline(conn, now)
+        except (psycopg.OperationalError, PoolTimeout) as exc:
+            log.warning("housekeeping skipped, database unavailable: %s", type(exc).__name__)
+
+    def run(self) -> None:
+        self.pool.open()
+        self.client.connect_async(settings().mqtt_host, settings().mqtt_port, keepalive=60)
+        self.client.loop_start()
+        next_check = 0.0
+        while self.running:
+            if time.monotonic() >= next_check:
+                self.housekeeping()
+                next_check = time.monotonic() + CHECK_EVERY_S
+            try:
+                session, message = self.inbox.get(timeout=1)
+            except queue.Empty:
+                continue
+            if session == self.session:
+                self.handle(message)
+        self.client.disconnect()
+        self.client.loop_stop()
+        self.pool.close()
+
+    def stop(self, *_):
+        self.running = False
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    worker = Worker()
+    signal.signal(signal.SIGTERM, worker.stop)
+    signal.signal(signal.SIGINT, worker.stop)
+    worker.run()

@@ -1,0 +1,94 @@
+"""Loads the device catalogue, and the demo customers when DEMO_PASSWORD is set. Safe to run repeatedly."""
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from adapters.registry import profiles
+from app.auth import hasher
+from app.catalogue import FAMILIES
+from app.config import settings
+from app.devices import insert_device
+from simulator.fleet import FLEET, OTHER_TENANT
+
+ASSETS = {
+    "roof": ("building", "Roof", "السطح"), "plant": ("plant_room", "Plant room", "غرفة المعدات"),
+    "panel": ("panel", "Main electrical panel", "اللوحة الكهربائية الرئيسية"),
+    "tank": ("tank", "Domestic water tank", "خزان المياه"),
+    "chiller": ("chiller", "Chiller 1", "المبرد 1"), "ahu": ("ahu", "Air handling unit 1", "وحدة مناولة الهواء 1"),
+    "meeting": ("room", "Meeting room", "غرفة الاجتماعات"), "pole": ("streetlight", "Car park pole 1", "عمود المواقف 1"),
+    "bin": ("bin", "Loading bay bin", "حاوية منطقة التحميل"),
+}
+USERS = [("admin", "Demo admin"), ("operator", "Demo operator"), ("technician", "Demo technician"),
+         ("viewer", "Demo viewer")]
+
+
+def catalogue(db) -> None:
+    ready = {model for model, _ in profiles()}
+    for f_pos, (family, en, ar, models) in enumerate(FAMILIES):
+        db.execute("""INSERT INTO device_families VALUES (%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
+                      SET position=excluded.position, name_en=excluded.name_en, name_ar=excluded.name_ar""",
+                   [family, f_pos, en, ar])
+        for m_pos, (key, m_en, m_ar, protocols, note) in enumerate(models):
+            db.execute(
+                """INSERT INTO device_models VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
+                   SET family_key=excluded.family_key, position=excluded.position, name_en=excluded.name_en,
+                     name_ar=excluded.name_ar, listed_protocols=excluded.listed_protocols, note=excluded.note,
+                     status=CASE WHEN device_models.status='certified' THEN 'certified' ELSE excluded.status END""",
+                [key, family, m_pos, m_en, m_ar, protocols, note,
+                 "simulated" if key in ready else "awaiting_datasheet"])
+    for (model, version), definition in profiles().items():
+        stored = db.execute("SELECT definition FROM device_profiles WHERE model_key=%s AND version=%s",
+                            [model, version]).fetchone()
+        if not stored:
+            db.execute("INSERT INTO device_profiles VALUES (%s,%s,%s,%s)",
+                       [model, version, definition["protocol"], Jsonb(definition)])
+        elif stored["definition"] != definition:
+            raise SystemExit(f"Profile {model} v{version} was edited after use. Add a new version file instead, "
+                             "so past readings keep their meaning.")
+
+
+def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> None:
+    if db.execute("SELECT 1 FROM tenants WHERE slug = %s", [slug]).fetchone():
+        return
+    tid = db.execute("INSERT INTO tenants (slug, name_en, name_ar) VALUES (%s,%s,%s) RETURNING id",
+                     [slug, en, ar]).fetchone()["id"]
+    sid = db.execute("INSERT INTO sites (tenant_id, name_en, name_ar) VALUES (%s,%s,%s) RETURNING id",
+                     [tid, site_en, site_ar]).fetchone()["id"]
+    assets, devices = {}, {}
+    for d in fleet:
+        if d["asset"] not in assets:
+            kind, a_en, a_ar = ASSETS[d["asset"]]
+            assets[d["asset"]] = db.execute(
+                "INSERT INTO assets (tenant_id, site_id, asset_type, name_en, name_ar) VALUES (%s,%s,%s,%s,%s) "
+                "RETURNING id", [tid, sid, kind, a_en, a_ar]).fetchone()["id"]
+        definition = profiles()[(d["model_key"], 1)]
+        row = insert_device(db, tid, {**d, "site_id": sid, "asset_id": assets[d["asset"]], "expected_interval_s": 10,
+                                      "gateway_device_id": devices.get(d["via"])},
+                            {"version": 1, "definition": definition})
+        devices[d["external_id"]] = row["id"]
+    # The plan's example waits five minutes; the demo waits one so the alarm is seen sooner.
+    db.execute(
+        """INSERT INTO rules (tenant_id, name_en, name_ar, kind, asset_id, metric, comparator, threshold,
+             clear_threshold, duration_s, severity) VALUES
+           (%s, 'Low tank level', 'انخفاض مستوى الخزان', 'threshold', %s, 'level_pct', 'lt', 20, 25, 60, 'critical')""",
+        [tid, assets["tank"]])
+    db.execute("""INSERT INTO rules (tenant_id, name_en, name_ar, kind, duration_s, severity)
+                  VALUES (%s, 'Device not reporting', 'الجهاز لا يرسل بيانات', 'offline', 60, 'warning')""", [tid])
+    for role, name in users:
+        uid = db.execute("INSERT INTO users (email, name, password_hash) VALUES (%s,%s,%s) RETURNING id",
+                         [f"{role}@{slug}.example", name, hasher.hash(settings().demo_password)]).fetchone()["id"]
+        db.execute("INSERT INTO user_tenant_roles VALUES (%s,%s,%s)", [uid, tid, role])
+
+
+def seed(url: str) -> None:
+    with psycopg.connect(url, row_factory=dict_row) as db:
+        catalogue(db)
+        if settings().demo_password:
+            tenant(db, "demo", "Demo Facilities", "مرافق تجريبية", "Riyadh office", "مكتب الرياض", FLEET, USERS)
+            tenant(db, "farm", "Second Customer", "عميل ثانٍ", "Al Kharj farm", "مزرعة الخرج", [OTHER_TENANT],
+                   USERS[:1])
+
+
+if __name__ == "__main__":
+    seed(settings().database_url)

@@ -1,0 +1,189 @@
+"""Catalogue, sites, assets and the device registry."""
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+from psycopg.errors import UniqueViolation
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, Field
+
+from adapters.registry import capabilities, metric_dictionary, profiles
+from app.auth import Current, Db, Manager
+from app.db import audit
+
+router = APIRouter(tags=["registry"])
+
+DEVICE_SQL = """
+SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gateway_device_id, d.install,
+       d.expected_interval_s, d.last_seen_at, d.profile_version,
+       coalesce(d.last_seen_at > now() - make_interval(secs => 3 * d.expected_interval_s), false) AS online,
+       m.key AS model_key, m.name_en AS model_en, m.name_ar AS model_ar, m.family_key, m.status AS model_status,
+       p.protocol, p.definition->'headline' AS headline,
+       s.name_en AS site_en, s.name_ar AS site_ar, s.timezone,
+       a.name_en AS asset_en, a.name_ar AS asset_ar, a.asset_type,
+       coalesce((SELECT jsonb_agg(jsonb_build_object('metric', l.metric, 'channel', l.channel, 'value', l.value,
+                    'unit', l.unit, 'quality', l.quality, 'observed_at', l.observed_at)
+                    ORDER BY l.channel, l.metric)
+                 FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest
+FROM devices d
+JOIN device_models m ON m.key = d.model_key
+JOIN device_families f ON f.key = m.family_key
+JOIN device_profiles p ON p.model_key = d.model_key AND p.version = d.profile_version
+JOIN sites s ON s.id = d.site_id
+LEFT JOIN assets a ON a.id = d.asset_id
+WHERE d.tenant_id = %(tenant)s"""
+
+
+class AssetIn(BaseModel):
+    site_id: UUID
+    parent_id: UUID | None = None
+    asset_type: str = Field(min_length=1, max_length=50)
+    name_en: str = Field(min_length=1, max_length=200)
+    name_ar: str = Field(min_length=1, max_length=200)
+
+
+class DeviceIn(BaseModel):
+    site_id: UUID
+    asset_id: UUID | None = None
+    gateway_device_id: UUID | None = None
+    model_key: str
+    external_id: str = Field(pattern=r"^[A-Za-z0-9._:-]{1,64}$")
+    name_en: str = Field(min_length=1, max_length=200)
+    name_ar: str = Field(min_length=1, max_length=200)
+    install: dict[str, float] = {}
+    expected_interval_s: int = Field(ge=1, le=7 * 86400)
+
+
+class DevicePatch(BaseModel):
+    asset_id: UUID | None = None
+    name_en: str | None = Field(None, min_length=1, max_length=200)
+    name_ar: str | None = Field(None, min_length=1, max_length=200)
+    install: dict[str, float] | None = None
+    expected_interval_s: int | None = Field(None, ge=1, le=7 * 86400)
+
+
+def owned(db, table: str, row_id: Any, tenant_id: str) -> dict:
+    """Fetches a row only if this tenant owns it. Another tenant's id looks exactly like a missing one."""
+    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules"}
+    row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s", [row_id, tenant_id]).fetchone()
+    if not row:
+        raise HTTPException(404, "Not found")
+    return row
+
+
+def _check_asset(db, asset_id, site_id, tenant_id) -> None:
+    if asset_id and owned(db, "assets", asset_id, tenant_id)["site_id"] != site_id:
+        raise HTTPException(422, "The asset belongs to a different site")
+
+
+@router.get("/metrics")
+def metrics(session: Current):
+    return metric_dictionary()
+
+
+@router.get("/device-families")
+def families(session: Current, db: Db):
+    return db.execute("SELECT * FROM device_families ORDER BY position").fetchall()
+
+
+@router.get("/device-models")
+def models(session: Current, db: Db):
+    return db.execute("""SELECT m.*, (SELECT max(version) FROM device_profiles p WHERE p.model_key = m.key)
+                         AS profile_version FROM device_models m JOIN device_families f ON f.key = m.family_key
+                         ORDER BY f.position, m.position""").fetchall()
+
+
+@router.get("/sites")
+def sites(session: Current, db: Db):
+    return db.execute("SELECT id, name_en, name_ar, timezone FROM sites WHERE tenant_id = %s ORDER BY name_en",
+                      [session.tenant_id]).fetchall()
+
+
+@router.get("/assets")
+def assets(session: Current, db: Db):
+    return db.execute("SELECT * FROM assets WHERE tenant_id = %s ORDER BY name_en", [session.tenant_id]).fetchall()
+
+
+@router.post("/assets", status_code=201)
+def create_asset(body: AssetIn, session: Manager, db: Db):
+    owned(db, "sites", body.site_id, session.tenant_id)
+    _check_asset(db, body.parent_id, body.site_id, session.tenant_id)
+    row = db.execute("""INSERT INTO assets (tenant_id, site_id, parent_id, asset_type, name_en, name_ar)
+                        VALUES (%s,%s,%s,%s,%s,%s) RETURNING *""",
+                     [session.tenant_id, body.site_id, body.parent_id, body.asset_type, body.name_en,
+                      body.name_ar]).fetchone()
+    audit(db, session.tenant_id, session.user_id, "asset.create", row["id"])
+    return row
+
+
+@router.get("/devices")
+def devices(session: Current, db: Db):
+    return db.execute(DEVICE_SQL + " ORDER BY f.position, d.name_en", {"tenant": session.tenant_id}).fetchall()
+
+
+@router.get("/devices/{device_id}")
+def device(device_id: UUID, session: Current, db: Db):
+    row = db.execute(DEVICE_SQL + " AND d.id = %(id)s", {"tenant": session.tenant_id, "id": device_id}).fetchone()
+    if not row:
+        raise HTTPException(404, "Not found")
+    row["points"] = db.execute("SELECT ref, metric, channel, scale FROM device_points WHERE device_id = %s ORDER BY ref",
+                               [device_id]).fetchall()
+    row["capabilities"] = sorted(capabilities(profiles()[(row["model_key"], row["profile_version"])], row["points"]))
+    return row
+
+
+@router.post("/devices", status_code=201)
+def create_device(body: DeviceIn, session: Manager, db: Db):
+    owned(db, "sites", body.site_id, session.tenant_id)
+    _check_asset(db, body.asset_id, body.site_id, session.tenant_id)
+    if body.gateway_device_id:
+        owned(db, "devices", body.gateway_device_id, session.tenant_id)
+    profile = db.execute("SELECT version, definition FROM device_profiles WHERE model_key = %s "
+                         "ORDER BY version DESC LIMIT 1", [body.model_key]).fetchone()
+    if not profile:
+        raise HTTPException(422, "This model has no profile yet, so its data cannot be read")
+    try:
+        with db.transaction():
+            row = insert_device(db, session.tenant_id, body.model_dump(), profile)
+    except UniqueViolation as exc:
+        raise HTTPException(409, "This device identifier is already registered") from exc
+    audit(db, session.tenant_id, session.user_id, "device.create", row["id"], {"external_id": body.external_id})
+    return device(row["id"], session, db)
+
+
+def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
+    row = db.execute(
+        """INSERT INTO devices (tenant_id, site_id, asset_id, gateway_device_id, external_id, model_key,
+             profile_version, name_en, name_ar, install, expected_interval_s)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        [tenant_id, d["site_id"], d["asset_id"], d["gateway_device_id"], d["external_id"], d["model_key"],
+         profile["version"], d["name_en"], d["name_ar"], Jsonb(d["install"]), d["expected_interval_s"]]).fetchone()
+    for p in profile["definition"].get("points", []):
+        db.execute("INSERT INTO device_points (device_id, ref, metric, channel, scale) VALUES (%s,%s,%s,%s,%s)",
+                   [row["id"], p["ref"], p["metric"], p.get("channel", ""), p.get("scale", 1)])
+    return row
+
+
+@router.patch("/devices/{device_id}")
+def update_device(device_id: UUID, body: DevicePatch, session: Manager, db: Db):
+    existing = owned(db, "devices", device_id, session.tenant_id)
+    changes = body.model_dump(exclude_unset=True)
+    if any(value is None for key, value in changes.items() if key != "asset_id"):
+        raise HTTPException(422, "Only the asset can be cleared")
+    _check_asset(db, changes.get("asset_id"), existing["site_id"], session.tenant_id)
+    new = {**existing, **changes}
+    db.execute("UPDATE devices SET asset_id=%s, name_en=%s, name_ar=%s, install=%s, expected_interval_s=%s WHERE id=%s",
+               [new["asset_id"], new["name_en"], new["name_ar"], Jsonb(new["install"]), new["expected_interval_s"],
+                device_id])
+    audit(db, session.tenant_id, session.user_id, "device.update", device_id, {"fields": sorted(changes)})
+    return device(device_id, session, db)
+
+
+@router.get("/devices/{device_id}/raw-events")
+def raw_events(device_id: UUID, session: Current, db: Db, limit: int = 20):
+    owned(db, "devices", device_id, session.tenant_id)
+    return db.execute(
+        """SELECT id, event_id, topic, payload, adapter_version, observed_at, received_at, status, error,
+             duplicate_count FROM raw_events WHERE device_id = %s ORDER BY received_at DESC, id DESC LIMIT %s""",
+        [device_id, min(max(limit, 1), 100)]).fetchall()

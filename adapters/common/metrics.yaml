@@ -1,0 +1,44 @@
+# Metric dictionary. Keys are language-neutral and stored in the database.
+# min/max are plausibility limits: a value outside them is stored but flagged out_of_range.
+# kind: gauge (goes up and down), counter (only rises), state (a coded value)
+voltage_v:              {unit: V,      min: 0,    max: 600,     kind: gauge,   en: Voltage,               ar: الجهد}
+current_a:              {unit: A,      min: 0,    max: 6000,    kind: gauge,   en: Current,               ar: التيار}
+active_power_kw:        {unit: kW,     min: -5000, max: 5000,   kind: gauge,   en: Active power,          ar: القدرة الفعالة}
+power_factor:           {unit: "",     min: -1,   max: 1,       kind: gauge,   en: Power factor,          ar: معامل القدرة}
+frequency_hz:           {unit: Hz,     min: 40,   max: 70,      kind: gauge,   en: Frequency,             ar: التردد}
+energy_import_kwh:      {unit: kWh,    min: 0,    max: 1.0e+9,  kind: counter, en: Energy imported,       ar: الطاقة المستهلكة}
+distance_m:             {unit: m,      min: 0,    max: 10,      kind: gauge,   en: Measured distance,     ar: المسافة المقاسة}
+level_m:                {unit: m,      min: 0,    max: 50,      kind: gauge,   en: Water level,           ar: منسوب المياه}
+level_pct:              {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Tank level,            ar: مستوى الخزان}
+volume_m3:              {unit: m³,     min: 0,    max: 1.0e+6,  kind: gauge,   en: Stored volume,         ar: الحجم المخزن}
+temperature_c:          {unit: °C,     min: -40,  max: 85,      kind: gauge,   en: Temperature,           ar: درجة الحرارة}
+humidity_pct:           {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Humidity,              ar: الرطوبة}
+setpoint_c:             {unit: °C,     min: 5,    max: 40,      kind: gauge,   en: Setpoint,              ar: درجة الضبط}
+hvac_mode:              {unit: "",     min: 0,    max: 3,       kind: state,   en: Mode,                  ar: وضع التشغيل, states: {0: {en: "Off", ar: متوقف}, 1: {en: Cool, ar: تبريد}, 2: {en: Heat, ar: تدفئة}, 3: {en: Fan, ar: مروحة}}}
+co2_ppm:                {unit: ppm,    min: 0,    max: 10000,   kind: gauge,   en: CO₂,                   ar: ثاني أكسيد الكربون}
+pm1_ug_m3:              {unit: µg/m³,  min: 0,    max: 1000,    kind: gauge,   en: PM1,                   ar: الجسيمات PM1}
+pm2_5_ug_m3:            {unit: µg/m³,  min: 0,    max: 1000,    kind: gauge,   en: PM2.5,                 ar: الجسيمات PM2.5}
+pm10_ug_m3:             {unit: µg/m³,  min: 0,    max: 2000,    kind: gauge,   en: PM10,                  ar: الجسيمات PM10}
+tvoc_ppb:               {unit: ppb,    min: 0,    max: 60000,   kind: gauge,   en: TVOC,                  ar: المركبات العضوية المتطايرة}
+light_lux:              {unit: lx,     min: 0,    max: 60000,   kind: gauge,   en: Light,                 ar: الإضاءة}
+supply_air_temperature_c: {unit: °C,   min: -10,  max: 60,      kind: gauge,   en: Supply air temperature, ar: حرارة هواء التغذية}
+return_air_temperature_c: {unit: °C,   min: -10,  max: 60,      kind: gauge,   en: Return air temperature, ar: حرارة الهواء الراجع}
+duct_static_pressure_pa: {unit: Pa,    min: -2500, max: 2500,   kind: gauge,   en: Duct static pressure,  ar: الضغط الساكن في المجرى}
+valve_position_pct:     {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Valve position,        ar: وضع الصمام}
+fan_running:            {unit: "",     min: 0,    max: 1,       kind: state,   en: Fan,                   ar: المروحة, states: {0: {en: Stopped, ar: متوقفة}, 1: {en: Running, ar: تعمل}}}
+chilled_water_supply_temperature_c: {unit: °C, min: -10, max: 60, kind: gauge, en: Chilled water supply,  ar: حرارة تغذية الماء المبرد}
+bridge_queue_depth:     {unit: "",     min: 0,    max: 1.0e+6,  kind: gauge,   en: Messages waiting,      ar: الرسائل المنتظرة}
+bridge_errors_total:    {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Bridge errors,         ar: أخطاء المحول}
+bridge_last_poll_age_s: {unit: s,      min: 0,    max: 1.0e+7,  kind: gauge,   en: Time since last poll,  ar: الزمن منذ آخر قراءة}
+gateway_uptime_h:       {unit: h,      min: 0,    max: 1.0e+6,  kind: counter, en: Uptime,                ar: مدة التشغيل}
+gateway_rx_packets:     {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Packets received,      ar: الحزم المستقبلة}
+gateway_tx_packets:     {unit: "",     min: 0,    max: 1.0e+12, kind: counter, en: Packets sent,          ar: الحزم المرسلة}
+gateway_backhaul_latency_ms: {unit: ms, min: 0,   max: 60000,   kind: gauge,   en: Backhaul latency,      ar: زمن استجابة الشبكة}
+lamp_on:                {unit: "",     min: 0,    max: 1,       kind: state,   en: Lamp,                  ar: المصباح, states: {0: {en: "Off", ar: مطفأ}, 1: {en: "On", ar: مضاء}}}
+dimming_pct:            {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Dimming level,         ar: مستوى الإضاءة}
+lamp_power_w:           {unit: W,      min: 0,    max: 2000,    kind: gauge,   en: Lamp power,            ar: قدرة المصباح}
+lamp_fault:             {unit: "",     min: 0,    max: 1,       kind: state,   en: Lamp fault,            ar: عطل المصباح, states: {0: {en: OK, ar: سليم}, 1: {en: Fault, ar: عطل}}}
+fill_pct:               {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Bin fill,              ar: امتلاء الحاوية}
+battery_pct:            {unit: "%",    min: 0,    max: 100,     kind: gauge,   en: Battery,               ar: البطارية}
+signal_rssi_dbm:        {unit: dBm,    min: -150, max: 0,       kind: gauge,   en: Signal strength,       ar: قوة الإشارة}
+signal_snr_db:          {unit: dB,     min: -30,  max: 30,      kind: gauge,   en: Signal-to-noise,       ar: نسبة الإشارة للضوضاء}

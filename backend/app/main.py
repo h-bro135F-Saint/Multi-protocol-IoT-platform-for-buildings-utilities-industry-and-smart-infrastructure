@@ -1,0 +1,93 @@
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+
+import psycopg
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from app import auth, devices, operations, telemetry
+from app.auth import current
+from app.config import settings
+from app.db import make_pool
+
+log = logging.getLogger("api")
+
+
+async def listen(app: FastAPI) -> None:
+    """Relays database notifications to the open dashboards of the same tenant."""
+    while True:
+        try:
+            async with await psycopg.AsyncConnection.connect(settings().database_url, autocommit=True) as conn:
+                await conn.execute("LISTEN tenant_events")
+                async for note in conn.notifies():
+                    event = json.loads(note.payload)
+                    for tenant_id, waiting in list(app.state.streams):
+                        if tenant_id == event["tenant_id"]:
+                            waiting.add(event["kind"])
+        except psycopg.OperationalError:
+            log.warning("live updates paused, database unavailable")
+            await asyncio.sleep(2)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.pool = make_pool(settings().database_url)
+    app.state.pool.open()
+    app.state.streams = []
+    task = asyncio.create_task(listen(app))
+    yield
+    task.cancel()
+    app.state.pool.close()
+
+
+app = FastAPI(title="IoT platform", version="0.1.0", lifespan=lifespan)
+api = APIRouter(prefix="/api/v1")
+for module in (auth, devices, telemetry, operations):
+    api.include_router(module.router)
+
+
+@api.get("/stream", tags=["telemetry"])
+async def stream(request: Request):
+    """Server-sent events saying what changed, at most one per second. Data is fetched through the normal API."""
+    def check():
+        with app.state.pool.connection() as conn:
+            return current(request, conn)
+    session = await asyncio.to_thread(check)
+
+    async def events():
+        entry = (session.tenant_id, set())
+        app.state.streams.append(entry)
+        try:
+            yield "retry: 3000\n\n"
+            idle = 0
+            while True:
+                if entry[1]:
+                    kinds = sorted(entry[1])
+                    entry[1].clear()
+                    idle = 0
+                    yield f"data: {json.dumps(kinds)}\n\n"
+                elif idle >= 15:
+                    idle = 0
+                    yield ": still here\n\n"
+                idle += 1
+                await asyncio.sleep(1)
+        finally:
+            app.state.streams.remove(entry)
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+app.include_router(api)
+
+
+@app.get("/health", tags=["health"])
+def health(request: Request):
+    try:
+        with request.app.state.pool.connection(timeout=2) as conn:
+            beat = conn.execute("SELECT beat_at, broker_connected FROM worker_heartbeat WHERE name = 'ingest'").fetchone()
+        return {"status": "ok", "database": "ok", "ingest_worker": beat}
+    except psycopg.OperationalError:
+        return JSONResponse({"status": "unavailable", "database": "unreachable"}, 503)

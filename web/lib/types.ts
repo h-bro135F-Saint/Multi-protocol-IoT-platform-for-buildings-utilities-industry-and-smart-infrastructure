@@ -1,0 +1,34 @@
+export type Quality = "good" | "out_of_range" | "sensor_fault";
+export type Latest = { metric: string; channel: string; value: number | null; unit: string; quality: Quality; observed_at: string };
+export type Named<K extends string> = { [P in `${K}_en` | `${K}_ar`]: string };
+export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
+  id: string; external_id: string; family_key: string; model_status: ModelStatus; protocol: string; headline: string[];
+  asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
+  timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
+  latest: Latest[];
+};
+export type Family = Named<"name"> & { key: string };
+export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified";
+export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus };
+export type MetricSpec = { unit: string; kind: "gauge" | "counter" | "state"; en: string; ar: string; states?: Record<string, { en: string; ar: string }> };
+export type Overview = {
+  devices: { total: number; online: number }; alarms: { open: number; critical: number };
+  work_orders: { open: number; unassigned: number };
+  messages_24h: { accepted: number; rejected: number; duplicates: number }; ingestion_running: boolean;
+};
+export type Alarm = Named<"rule"> & Named<"device"> & {
+  id: string; device_id: string; asset_en: string | null; asset_ar: string | null; severity: "info" | "warning" | "critical";
+  status: "active" | "acknowledged" | "cleared"; metric: string | null; trigger_value: number | null; opened_at: string;
+  cleared_at: string | null; timezone: string; work_order_number: number | null; channel: string;
+};
+export type JobStatus = "open" | "in_progress" | "on_hold" | "closed";
+export type WorkOrder = Named<"title"> & {
+  id: string; number: number; status: JobStatus; priority: "low" | "medium" | "high"; assignee: string | null;
+  asset_en: string | null; asset_ar: string | null; device_id: string | null; timezone: string; created_at: string;
+  closed_at: string | null; alarm_open: boolean;
+  notes: { id: number; kind: "note" | "status" | "assignment"; body: string; author: string | null; created_at: string }[];
+};
+export type Rule = { id: string; kind: string; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean };
+export type Me = Named<"tenant"> & { name: string; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
+export type RawEvent = { id: number; topic: string; payload: string; received_at: string; status: "accepted" | "rejected"; error: string | null; duplicate_count: number };
+export type History = { bucket_s: number; start: string; end: string; series: { channel: string; points: { at: string; avg: number | null; min: number | null; max: number | null }[] }[] };

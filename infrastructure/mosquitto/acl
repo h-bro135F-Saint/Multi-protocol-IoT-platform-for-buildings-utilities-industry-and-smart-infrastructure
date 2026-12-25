@@ -1,0 +1,10 @@
+# The simulator stands in for devices: it may publish, not read.
+user simulator
+topic write application/#
+topic write edge/#
+topic write devices/#
+
+user platform
+topic read application/#
+topic read edge/#
+topic read devices/#

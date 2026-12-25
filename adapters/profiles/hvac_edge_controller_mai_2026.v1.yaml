@@ -1,0 +1,14 @@
+# SIMULATED PROFILE. The byte/register/point layout below was invented for the simulator.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: hvac_edge_controller_mai_2026
+version: 1
+protocol: bacnet
+decoder: points
+headline: [supply_air_temperature_c, valve_position_pct]
+# Default point list, copied to the device at registration and editable per installation.
+points:
+  - {ref: "analog-input,1",  metric: supply_air_temperature_c}
+  - {ref: "analog-input,2",  metric: return_air_temperature_c}
+  - {ref: "analog-input,3",  metric: duct_static_pressure_pa}
+  - {ref: "analog-output,1", metric: valve_position_pct}
+  - {ref: "binary-input,1",  metric: fan_running}

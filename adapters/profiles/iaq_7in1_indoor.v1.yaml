@@ -1,0 +1,18 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: iaq_7in1_indoor
+version: 1
+protocol: modbus
+decoder: registers
+unit_function: 4
+start: 0
+count: 7
+headline: [co2_ppm, pm2_5_ug_m3]
+fields:
+  - {address: 0, type: u16, metric: co2_ppm, missing: 0xFFFF}
+  - {address: 1, type: u16, scale: 0.1, metric: pm2_5_ug_m3, missing: 0xFFFF}
+  - {address: 2, type: u16, scale: 0.1, metric: pm10_ug_m3, missing: 0xFFFF}
+  - {address: 3, type: u16, metric: tvoc_ppb, missing: 0xFFFF}
+  - {address: 4, type: i16, scale: 0.1, metric: temperature_c, missing: 0x7FFF}
+  - {address: 5, type: u16, scale: 0.1, metric: humidity_pct, missing: 0xFFFF}
+  - {address: 6, type: u16, metric: light_lux, missing: 0xFFFF}

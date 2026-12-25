@@ -40,7 +40,7 @@ export function useI18n() {
     const reading = (spec: MetricSpec | undefined, item: Pick<Latest, "value" | "unit">) => {
       if (item.value === null) return t.noReading;
       const state = spec?.states?.[String(item.value)];
-      return state ? state[lang] : `${number(item.value, item.unit === "%" ? 1 : undefined)}${item.unit === "%" ? "%" : item.unit ? `\u00a0${item.unit}` : ""}`;
+      return state ? state[lang] : `${number(item.value, item.unit === "%" ? 1 : item.unit === "°" ? 5 : undefined)}${item.unit === "%" ? "%" : item.unit ? `\u00a0${item.unit}` : ""}`;
     };
     return { lang, t, pick, number, time, day, date, reading };
   }, [lang]);

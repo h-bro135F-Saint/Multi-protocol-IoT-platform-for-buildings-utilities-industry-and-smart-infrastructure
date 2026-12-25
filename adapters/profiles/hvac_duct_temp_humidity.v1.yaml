@@ -1,0 +1,12 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: hvac_duct_temp_humidity
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 18
+length: 4
+headline: [temperature_c, humidity_pct]
+fields:
+  - {offset: 0, type: i16, scale: 0.01, metric: temperature_c, missing: 0x7FFF}
+  - {offset: 2, type: u16, scale: 0.01, metric: humidity_pct, missing: 0xFFFF}

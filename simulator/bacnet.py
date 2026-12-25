@@ -14,17 +14,17 @@ from bacpypes3.comm import bind
 from bacpypes3.errors import RejectException
 from bacpypes3.ipv4.app import BBMDApplication, NormalApplication
 from bacpypes3.local.analog import AnalogInputObject, AnalogOutputObject, AnalogValueObject
-from bacpypes3.local.binary import BinaryInputObject, BinaryValueObject
+from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject, BinaryValueObject
 from bacpypes3.local.device import DeviceObject
 from bacpypes3.netservice import NetworkServiceAccessPoint, NetworkServiceElement
 from bacpypes3.pdu import IPv4Address, LocalStation
 from bacpypes3.vlan import VirtualNetwork, VirtualNode
 
-from simulator.physics import measure
+from simulator.physics import measure, raw
 
 log = logging.getLogger("bacnet")
 KINDS = {"analog-input": AnalogInputObject, "analog-output": AnalogOutputObject, "analog-value": AnalogValueObject,
-         "binary-input": BinaryInputObject, "binary-value": BinaryValueObject}
+         "binary-input": BinaryInputObject, "binary-output": BinaryOutputObject, "binary-value": BinaryValueObject}
 
 
 class Unrecognized(RejectException):
@@ -90,6 +90,8 @@ def add_objects(app, objects: list[dict]) -> dict:
         extra = {} if binary else {"units": o["unit"]}
         if kind == "analog-output":
             extra |= {"relinquishDefault": 0.0}
+        if kind == "binary-output":
+            extra |= {"relinquishDefault": "inactive"}
         made[o["ref"]] = KINDS[kind](
             objectIdentifier=(kind, int(number)), objectName=o["name"], description=o.get("description", ""),
             presentValue=("active" if o["value"] else "inactive") if binary else float(o["value"]), **extra)
@@ -118,16 +120,31 @@ FCU = [dict(ref="analog-input,1", name="FCU5-ZNT", description="Lobby zone tempe
        dict(ref="binary-value,3", name="FCU5-FLT", description="Filter alarm", unit="", value=0)]
 
 
-async def serve_bacnet(network: str, ahu: dict, fcu: dict, port: int = 47808) -> None:
+UNITS = {"damper_position_pct": "percent", "output_level_pct": "percent", "chilled_water_supply_temperature_c": "degreesCelsius",
+         "level_m": "milliamperes"}
+
+
+async def serve_bacnet(network: str, ahu: dict, fcu: dict, modules: list[dict] = (), port: int = 47808) -> None:
+    """modules: input, output and actuator modules on the same MS/TP line as the fan coil unit."""
     app = Controller(device_object(ahu["wire"][1], ahu["name_en"]), address_in(network, port))
     app.fault_rate = 0.02
     points = add_objects(app, [dict(ref=p["ref"], name=p["label"], unit=AHU_UNITS.get(p["metric"], ""), value=0)
                                for p in ahu["points"]])
     line, mac = fcu["mstp"]
-    small = LineController(device_object(fcu["wire"][1], "Lobby fan coil unit"), app.route_to(line), mac)
+    line_name = app.route_to(line)
+    small = LineController(device_object(fcu["wire"][1], "Lobby fan coil unit"), line_name, mac)
     small.simple = True
     room = add_objects(small, FCU)
+    shown = []
+    for m in modules:
+        module = LineController(device_object(m["wire"][1], m["name_en"]), line_name, m["mac"])
+        shown.append((m, add_objects(module, [dict(ref=p["ref"], name=p["label"], unit=UNITS.get(p["metric"], ""), value=0)
+                                              for p in m["points"]])))
     while True:
+        for m, objects in shown:
+            values = measure(m["model_key"], {}, time.time(), None)
+            for p in m["points"]:
+                show(objects[p["ref"]], raw(m, p, values))
         values = measure(ahu["model_key"], {}, time.time(), None)
         for p in ahu["points"]:
             show(points[p["ref"]], values[p["metric"]])

@@ -1,0 +1,14 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+# Reading only. Moving the valve is a separate step that needs the register document and an approved test.
+model: hvac_motorized_valve
+version: 1
+protocol: modbus
+decoder: registers
+unit_function: 3
+start: 0
+count: 2
+headline: [valve_position_pct]
+fields:
+  - {address: 0, type: u16, scale: 0.1, metric: valve_position_pct}
+  - {address: 1, type: u16, metric: equipment_fault}

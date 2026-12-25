@@ -1,0 +1,22 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: energy_three_phase_wall
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 11
+length: 31
+headline: [active_power_kw, energy_import_kwh]
+fields:
+  - {offset: 0, type: u32, scale: 0.01, metric: energy_import_kwh}
+  - {offset: 4, type: u32, scale: 0.01, metric: energy_export_kwh}
+  - {offset: 8, type: i32, scale: 0.001, metric: active_power_kw}
+  - {offset: 12, type: i32, scale: 0.001, metric: reactive_power_kvar}
+  - {offset: 16, type: u16, scale: 0.1, metric: voltage_v, channel: "L1"}
+  - {offset: 18, type: u16, scale: 0.1, metric: voltage_v, channel: "L2"}
+  - {offset: 20, type: u16, scale: 0.1, metric: voltage_v, channel: "L3"}
+  - {offset: 22, type: u16, scale: 0.01, metric: current_a, channel: "L1"}
+  - {offset: 24, type: u16, scale: 0.01, metric: current_a, channel: "L2"}
+  - {offset: 26, type: u16, scale: 0.01, metric: current_a, channel: "L3"}
+  - {offset: 28, type: i16, scale: 0.001, metric: power_factor}
+  - {offset: 30, type: i8, metric: temperature_c}

@@ -1,0 +1,8 @@
+# SIMULATED PROFILE.
+# What is wired to each channel depends on the installation, so the channels are found and mapped in the platform.
+model: hvac_digital_input
+version: 1
+protocol: bacnet
+decoder: points
+headline: [contact_closed]
+points: []

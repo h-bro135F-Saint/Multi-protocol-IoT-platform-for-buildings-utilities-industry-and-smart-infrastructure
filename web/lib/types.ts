@@ -8,6 +8,7 @@ export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
   asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
   timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
   latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; wire: Wire | null; mappable: boolean; points: Point[]; collects: boolean; carries: boolean; receives: boolean; connects: boolean; topic: string | null; decoder: string; install: Record<string, number>;
+  earlier_units: { external_id: string; until: string; reason: string }[];
 };
 /** What the LoRaWAN network server knows about a device. */
 export type Link = {
@@ -45,7 +46,12 @@ export type Site = Named<"name"> & { id: string; timezone: string };
 export type Asset = Named<"name"> & { id: string; site_id: string; parent_id: string | null; asset_type: string };
 export type Family = Named<"name"> & { key: string };
 export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified" | "generic";
-export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus; profile_version: number | null; protocol: string | null; needs_join_key: boolean | null; free_format: boolean | null; carries: boolean; install_fields: { required: string[]; optional: string[] } };
+export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; status: ModelStatus; profile_version: number | null; protocol: string | null; needs_join_key: boolean | null; free_format: boolean | null; carries: boolean; install_fields: { required: string[]; optional: string[] } };
+export type Bilingual = { en: string; ar: string };
+export type ModelDetail = Model & {
+  page?: string; missing?: Bilingual[]; questions?: Bilingual[]; checks?: Record<string, "done" | "simulated" | "blocked" | "not_needed">;
+  measures?: string[]; mapped?: boolean; commands?: CommandSpec[]; guide?: Record<"install" | "check" | "diagnose" | "replace", Bilingual[]>;
+};
 export type MetricSpec = { unit: string; kind: "gauge" | "counter" | "state"; en: string; ar: string; states?: Record<string, { en: string; ar: string }> };
 export type Overview = {
   devices: { total: number; online: number }; alarms: { open: number; critical: number };

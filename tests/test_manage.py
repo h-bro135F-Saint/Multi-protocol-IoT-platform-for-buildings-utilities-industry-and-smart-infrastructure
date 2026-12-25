@@ -111,4 +111,4 @@ def test_models_say_what_the_form_must_ask(ctx):
     models = {m["key"]: m for m in ctx("GET", "device-models")}
     assert models["water_level_lorawan"]["install_fields"]["required"] == ["sensor_height_m", "full_level_m"]
     assert models["energy_single_phase_din"]["protocol"] == "modbus"
-    assert models["waste_gps"]["profile_version"] is None
+    assert models["streetlight_double_pole"]["profile_version"] == 3

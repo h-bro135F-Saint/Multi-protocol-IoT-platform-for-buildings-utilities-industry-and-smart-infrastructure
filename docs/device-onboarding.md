@@ -11,11 +11,15 @@ measurements, or no percentage is shown:
 - Tank: `sensor_height_m` (sensor above the floor), `full_level_m`, and optionally `capacity_m3`
 - Bin: `empty_distance_m`, `full_distance_m`
 
-A device can be deleted only until it sends its first message. After that its history is kept.
+A device can be deleted only until it sends its first message. After that its history is kept. When a unit breaks, use
+Replace device on its page, so the new unit continues the same history. The new unit is read with the newest profile
+version of its model.
+
+What to do on site is in the [commissioning guides](commissioning.md).
 
 ## A new model
 
-1. Get the datasheet for the exact model and firmware.
+1. Get the datasheet for the exact model and firmware, and add the model to `adapters/support.yaml`.
 2. Add `adapters/profiles/<model>.v1.yaml`. Copy the closest existing one. The decoders are `bytes` (LoRaWAN),
    `registers` (Modbus), `points` (BACnet, with an empty list when each controller is programmed differently) `json` and `topics` (MQTT),
    and `slots` (converters that pack numbered values). A device that merely sends its own MQTT format needs no profile:
@@ -37,5 +41,12 @@ do, because old readings would silently change meaning. Devices stay on the vers
 
 ## Before calling a model certified
 
-Follow the definition of done in section 13 of the master plan. The status is set to `certified` by hand in
-`device_models`, and only after a comparison with the real device's own display.
+`adapters/support.yaml` holds what is known about each model: the interfaces its public page names, the missing documents,
+and open questions for the manufacturer. The ten checks are the definition of done in section 13 of the master plan.
+
+1. Store the manufacturer's documents and write a new profile version from them, with their own sample messages as tests.
+2. Compare the readings with a real unit's display, and try each command on it.
+3. For each check that has passed, add a line under the model's `evidence` with the proof, its date and where it is kept.
+   Have someone else review it. The model shows as certified only when all ten checks are done.
+4. Run `PYTHONPATH=.:backend uv run python -m app.docs` to rewrite the [support matrix](support-matrix.md) and the
+   commissioning guides. A test fails if they are out of date.

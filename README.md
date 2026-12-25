@@ -1,13 +1,14 @@
 # IoT platform
 
 One backend, one database and one dashboard for every device, whatever protocol it speaks. It covers
-phases 1 to 7 of the master plan on simulated devices from all nine product families. It needs no hardware.
+phases 1 to 8 of the master plan on simulated devices: all 38 catalogue models, in nine product families. It needs no hardware.
 LoRaWAN devices go through a real network server, [ChirpStack](https://www.chirpstack.io), which starts with the rest.
 Modbus and BACnet devices are read by a real [site collector](docs/edge-collector.md), a small program meant for a computer at the site.
 
 **Everything measured here is simulated.** The data layouts in `adapters/profiles/` were made up for the
 simulator. None of the 38 catalogue models is certified; that needs each manufacturer's datasheet and a test on
-real hardware.
+real hardware. The [support matrix](docs/support-matrix.md) lists what is missing for each model and what to ask the
+manufacturer. The same list, with an installation guide, is on every model's page under Catalogue.
 
 ## Run it
 
@@ -86,6 +87,12 @@ To see the technician app work without signal, open a job, switch the browser to
 carry on. Everything is sent once you switch back. Details, and how to set up email and phones:
 [alarms, work orders and the technician app](docs/operations.md).
 
+## Replace a broken device
+
+On a device's page, choose Replace device and enter the new unit's identifier, and its AppKey if it is a LoRaWAN device.
+The history, alarm rules and asset stay with the place, the old unit is refused, and remote control is off until it is
+approved again.
+
 ## Send a command
 
 Open the car park light controller or the meeting room thermostat and use Remote control. A command is reviewed before it
@@ -113,7 +120,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 
 | Folder | Contents |
 |---|---|
-| `adapters/` | Device profiles, the metric dictionary, and the decoders they share |
+| `adapters/` | Device profiles, the metric dictionary, the decoders they share, and what is known and missing for each model |
 | `connectors/` | Reads each protocol's messages, without knowing device models |
 | `collector/` | The site collector. It runs by itself and needs nothing else from this repository |
 | `backend/app/` | API, ingestion worker, rules engine, seed data |
@@ -121,7 +128,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
 | `infrastructure/` | Settings for the message broker and ChirpStack |
-| `docs/` | [Architecture](docs/architecture.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md) |
+| `docs/` | [Architecture](docs/architecture.md), [support matrix](docs/support-matrix.md), [commissioning guides](docs/commissioning.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md) |
 
 ## License
 

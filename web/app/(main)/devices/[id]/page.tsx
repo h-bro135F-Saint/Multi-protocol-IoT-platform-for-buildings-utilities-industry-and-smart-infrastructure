@@ -10,6 +10,7 @@ import { CommandPanel } from "@/components/commands";
 import { LinkPanel } from "@/components/link";
 import { BehindPanel, MessagePoints, MqttPanel, SharesPanel } from "@/components/mqtt";
 import { CheckPanel, WirePanel } from "@/components/wired";
+import { ReplacePanel } from "@/components/replace";
 import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -18,7 +19,7 @@ import type { Device, Me, MetricSpec, RawEvent, Rule } from "@/lib/types";
 
 export default function DevicePage() {
   const { id } = useParams<{ id: string }>();
-  const { t, lang, pick, number, time, reading } = useI18n();
+  const { t, lang, pick, number, time, date, reading } = useI18n();
   const device = useApi<Device>(`devices/${id}`, ["telemetry"]);
   const all = useApi<Device[]>("devices");
   const raw = useApi<RawEvent[]>(`devices/${id}/raw-events?limit=10`, ["telemetry"]);
@@ -40,7 +41,7 @@ export default function DevicePage() {
           <span>{pick(d, "site")}{d.asset_en && `${t.comma}${pick(d, "asset")}`}</span>
         </p>
       </div>
-      {d.model_status === "simulated" && <p className="notice small">{t.simulatedNote}</p>}
+      {d.model_status === "simulated" && <p className="notice small">{t.simulatedNote} <Link href={`/catalogue/${d.model_key}`}>{t.whatIsMissing}</Link></p>}
       {device.error && <Pending error={device.error} />}
 
       {!d.last_seen_at && !d.joins && !d.wire && !d.collects && !d.connects && !d.topic && <p className="notice">{t.waiting}</p>}
@@ -73,11 +74,12 @@ export default function DevicePage() {
         <section className="panel">
           <h2>{t.connection}</h2>
           <dl className="facts">
-            <div><dt>{t.model}</dt><dd>{pick(d, "model")}</dd></div>
+            <div><dt>{t.model}</dt><dd><Link href={`/catalogue/${d.model_key}`}>{pick(d, "model")}</Link></dd></div>
             <div><dt>{t.protocol}</dt><dd>{PROTOCOLS[d.protocol]}</dd></div>
             <div><dt>{t.identifier}</dt><dd><bdi>{d.external_id}</bdi></dd></div>
             <div><dt>{t.through}</dt><dd>{gateway ? <Link href={`/devices/${gateway.id}`}>{pick(gateway, "name")}</Link> : t.direct}</dd></div>
             <div><dt>{t.profile}</dt><dd>{t.profileVersion(d.profile_version)}</dd></div>
+            {d.earlier_units.length > 0 && <div><dt>{t.earlierUnits}</dt><dd>{d.earlier_units.map((u) => <div key={u.until}><bdi>{u.external_id}</bdi> <span className="soft small">{t.untilDay(date(u.until, d.timezone))}{t.comma}{u.reason}</span></div>)}</dd></div>}
             <div><dt>{t.interval}</dt><dd>{t.duration(d.expected_interval_s)}</dd></div>
           </dl>
         </section>
@@ -88,6 +90,8 @@ export default function DevicePage() {
       {me && (d.wire ? !d.mappable || d.points.length > 0 : d.mappable && d.points.length > 0) && <CheckPanel device={d} metrics={metrics.data} canTest={me.role !== "viewer"} />}
 
       {canManage && <details className="panel"><summary>{t.editDevice}</summary><DeviceForm key={d.id} device={d} onSaved={device.reload} /></details>}
+
+      {canManage && !d.collects && <ReplacePanel device={d} onSaved={device.reload} />}
 
       <section className="panel">
         <h2>{t.recentMessages}</h2>

@@ -1,0 +1,16 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: waste_gps
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 21
+length: 11
+headline: [speed_km_h, battery_pct]
+fields:
+  - {offset: 0, type: i32, scale: 0.000001, metric: latitude_deg, missing: 0x7FFFFFFF}
+  - {offset: 4, type: i32, scale: 0.000001, metric: longitude_deg, missing: 0x7FFFFFFF}
+  - {offset: 8, type: u8, metric: speed_km_h, missing: 0xFF}
+  - {offset: 9, type: u8, metric: gps_fix}
+  - {offset: 10, type: u8, metric: battery_pct, missing: 0xFF}
+device_class: A

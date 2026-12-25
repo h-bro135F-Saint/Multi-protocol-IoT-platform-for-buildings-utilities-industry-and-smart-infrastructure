@@ -1,0 +1,128 @@
+# How to install, check, diagnose and replace a device. Shown on every model's page and written to docs/commissioning.md.
+# connection: steps that depend on how the device is reached. family: what to compare for what it measures.
+# These are the platform's steps. The manufacturer's manual decides on wiring, tools and safety.
+connection:
+  lorawan:
+    install:
+      - {en: "Before mounting, note the DevEUI and AppKey printed on the device or its box.", ar: "قبل التركيب، سجّل DevEUI وAppKey المطبوعين على الجهاز أو علبته."}
+      - {en: "Make sure the gateway is online and its radio plan matches the device and the Saudi approval.", ar: "تأكد أن البوابة متصلة وأن خطة تردداتها تطابق الجهاز والاعتماد السعودي."}
+      - {en: "Add the device in the platform with both numbers, its asset and how often it sends. Then switch it on.", ar: "أضف الجهاز في المنصة بالرقمين وبالأصل وفترة الإرسال، ثم شغّله."}
+      - {en: "Mount it, close the enclosure, and read the signal margin again in its final position.", ar: "ثبّت الجهاز وأغلق غلافه، ثم اقرأ هامش الإشارة مرة أخرى في موضعه النهائي."}
+    check:
+      - {en: "Its page shows Joined and Sending. A margin below 5 dB is weak: move the device or the gateway.", ar: "تظهر في صفحته حالة الانضمام والإرسال. الهامش الأقل من 5 dB ضعيف، فانقل الجهاز أو البوابة."}
+      - {en: "Wait for three messages in a row at the expected interval.", ar: "انتظر ثلاث رسائل متتالية ضمن الفترة المتوقعة."}
+    diagnose:
+      - {en: "Gateway not reporting: check its power and internet first. Its devices are probably fine.", ar: "البوابة لا ترسل: افحص كهرباءها واتصالها بالإنترنت أولاً، فالأجهزة خلفها سليمة على الأرجح."}
+      - {en: "Has not joined: check that it is on, in range, and that the DevEUI is right.", ar: "لم ينضم: تأكد أنه يعمل وضمن المدى وأن DevEUI صحيح."}
+      - {en: "AppKey does not match: correct it on the device's page.", ar: "‏AppKey غير مطابق: صحّحه في صفحة الجهاز."}
+      - {en: "Joined but silent: check the battery, the range and the sending interval.", ar: "انضم لكنه صامت: افحص البطارية والمدى وفترة الإرسال."}
+      - {en: "Messages rejected: the device's firmware does not match the profile. Open the message and keep it for the manufacturer.", ar: "الرسائل مرفوضة: البرنامج الثابت لا يطابق ملف التعريف. افتح الرسالة واحتفظ بها للشركة المصنّعة."}
+    replace:
+      - {en: "On the device's page choose Replace device, and enter the new unit's DevEUI and AppKey. History, alarm rules and the asset stay.", ar: "في صفحة الجهاز اختر استبدال الجهاز وأدخل DevEUI وAppKey للوحدة الجديدة. يبقى السجل وقواعد الإنذار والأصل."}
+      - {en: "Switch the old unit off. The network no longer accepts it.", ar: "أطفئ الوحدة القديمة. لم تعد الشبكة تقبلها."}
+      - {en: "Do the checks again. Remote control is off until an administrator turns it on for the new unit.", ar: "أعد الفحوصات. يبقى التحكم عن بُعد متوقفاً حتى يفعّله المسؤول للوحدة الجديدة."}
+  lorawan_gateway:
+    install:
+      - {en: "Get the radio plan and antenna confirmed for Saudi Arabia before switching the gateway on.", ar: "احصل على تأكيد خطة الترددات والهوائي للسعودية قبل تشغيل البوابة."}
+      - {en: "Mount it high and in the open, with the antenna connected before the power.", ar: "ثبّتها في مكان مرتفع ومكشوف، مع توصيل الهوائي قبل الكهرباء."}
+      - {en: "Add it in the platform with its gateway EUI, and point it at the network server over a secure connection.", ar: "أضفها في المنصة برقم EUI الخاص بها، ووجّهها إلى خادم الشبكة عبر اتصال آمن."}
+    check:
+      - {en: "Its page shows Online for ten minutes without a gap.", ar: "تظهر متصلة في صفحتها عشر دقائق دون انقطاع."}
+      - {en: "A device at the far end of the site joins, with a margin of 5 dB or more.", ar: "ينضم جهاز في أبعد نقطة من الموقع بهامش 5 dB أو أكثر."}
+    diagnose:
+      - {en: "Not reporting: check power, network cable or SIM, then the server address.", ar: "لا ترسل: افحص الكهرباء وكابل الشبكة أو الشريحة، ثم عنوان الخادم."}
+      - {en: "Online but no device is heard: check the antenna and the radio plan.", ar: "متصلة لكنها لا تسمع أي جهاز: افحص الهوائي وخطة الترددات."}
+    replace:
+      - {en: "On the gateway's page choose Replace device and enter the new EUI. Its devices need no change.", ar: "في صفحة البوابة اختر استبدال الجهاز وأدخل رقم EUI الجديد. لا تحتاج الأجهزة خلفها إلى أي تغيير."}
+      - {en: "Return the old one to factory settings before it leaves the site.", ar: "أعد القديمة إلى إعدادات المصنع قبل خروجها من الموقع."}
+  modbus:
+    install:
+      - {en: "Have a licensed electrician wire it, with the supply isolated.", ar: "يجب أن يوصله كهربائي مرخّص بعد فصل التيار."}
+      - {en: "Give it a unit number no other device on the line uses, and the line's speed, parity and stop bits.", ar: "اضبط له رقم وحدة لا يستخدمه جهاز آخر على الخط، مع سرعة الخط والتماثل وبتات التوقف نفسها."}
+      - {en: "On RS-485, run one line from device to device and fit a 120 ohm resistor at both ends only.", ar: "في RS-485، مدّ خطاً واحداً من جهاز إلى جهاز، وركّب مقاومة 120 أوم في الطرفين فقط."}
+      - {en: "Add it in the platform with its connection and unit number.", ar: "أضفه في المنصة مع الاتصال ورقم الوحدة."}
+    check:
+      - {en: "Run the commissioning test on its page and type in what its own display or a reference instrument shows.", ar: "نفّذ اختبار التشغيل في صفحته وأدخل ما تعرضه شاشته أو جهاز مرجعي."}
+      - {en: "Repeat with a different load or condition, so that a wrong scale cannot match by chance.", ar: "كرّر الاختبار في حمل أو ظرف مختلف، حتى لا يتطابق معامل خاطئ بالصدفة."}
+    diagnose:
+      - {en: "No answer: check power, unit number, then the two wires A and B, which may be swapped.", ar: "لا يستجيب: افحص الكهرباء ورقم الوحدة، ثم السلكين A وB فقد يكونان معكوسين."}
+      - {en: "The whole line is silent: check the converter and its connection on the gateway's page.", ar: "الخط كله صامت: افحص المحوّل واتصاله في صفحة البوابة."}
+      - {en: "Works now and then: check the end resistors, the shield and two devices with the same number.", ar: "يعمل أحياناً: افحص مقاومتي الطرفين والتدريع ووجود جهازين بالرقم نفسه."}
+      - {en: "Values far off: the register map does not match this firmware. Do not correct it by hand; get the right map.", ar: "القيم بعيدة عن الصحيح: خريطة السجلات لا تطابق هذا البرنامج الثابت. لا تصححها يدوياً، بل اطلب الخريطة الصحيحة."}
+    replace:
+      - {en: "Note the last reading of the old unit, then set the new one to the same unit number and line settings.", ar: "سجّل آخر قراءة للوحدة القديمة، ثم اضبط الجديدة على رقم الوحدة وإعدادات الخط نفسها."}
+      - {en: "On the device's page choose Replace device and enter the new identifier. History, alarm rules and the asset stay.", ar: "في صفحة الجهاز اختر استبدال الجهاز وأدخل المعرّف الجديد. يبقى السجل وقواعد الإنذار والأصل."}
+      - {en: "Run the commissioning test again.", ar: "أعد اختبار التشغيل."}
+  bacnet:
+    install:
+      - {en: "Agree a device number with whoever runs the building system. Every number in the network must be different.", ar: "اتفق على رقم الجهاز مع مشغّل نظام المبنى، فيجب أن يختلف كل رقم في الشبكة."}
+      - {en: "On an MS/TP line, set a free address and the line's speed. The platform reaches it through a BACnet router.", ar: "في خط MS/TP، اضبط عنواناً غير مستخدم وسرعة الخط. تصل إليه المنصة عبر موجّه BACnet."}
+      - {en: "On the gateway's page choose Find controllers and add it. Then choose its points and what each one measures.", ar: "في صفحة البوابة اختر البحث عن المتحكمات وأضفه، ثم اختر نقاطه وما تقيسه كل نقطة."}
+    check:
+      - {en: "Run the commissioning test and compare every point with the controller's display or the building system.", ar: "نفّذ اختبار التشغيل وقارن كل نقطة بشاشة المتحكم أو بنظام المبنى."}
+      - {en: "For each input, change the real signal once and see the right point change.", ar: "لكل مدخل، غيّر الإشارة الحقيقية مرة واحدة وتأكد أن النقطة الصحيحة تتغير."}
+    diagnose:
+      - {en: "Not found: check the network range, the device number, and the relay (BBMD) if there is a router between.", ar: "لم يُعثر عليه: افحص نطاق الشبكة ورقم الجهاز، والمرحّل BBMD إن كان بينهما موجّه."}
+      - {en: "Two devices with one number: neither is read. Change one of them.", ar: "جهازان برقم واحد: لا يُقرأ أي منهما. غيّر رقم أحدهما."}
+      - {en: "One point shows a sensor fault: the controller itself reports it as faulty or out of service.", ar: "نقطة تظهر عطل حساس: المتحكم نفسه يبلّغ عن عطلها أو خروجها من الخدمة."}
+    replace:
+      - {en: "Give the new unit the same device number, address and program as the old one.", ar: "اضبط الوحدة الجديدة على رقم الجهاز والعنوان والبرنامج نفسه."}
+      - {en: "On the device's page choose Replace device and enter the new identifier. The chosen points stay.", ar: "في صفحة الجهاز اختر استبدال الجهاز وأدخل المعرّف الجديد. تبقى النقاط المختارة."}
+      - {en: "Run the commissioning test again for every point.", ar: "أعد اختبار التشغيل لكل نقطة."}
+  mqtt:
+    install:
+      - {en: "Add it in the platform and create its login on its page. The password is shown once.", ar: "أضفه في المنصة وأنشئ تسجيل دخوله من صفحته. تظهر كلمة المرور مرة واحدة."}
+      - {en: "In the device, enter the server, port, login and topic shown there, and load the platform's certificate.", ar: "في الجهاز، أدخل الخادم والمنفذ وبيانات الدخول والموضوع المعروضة هناك، وحمّل شهادة المنصة."}
+      - {en: "Choose which of its values to keep and what each one measures.", ar: "اختر القيم المطلوب حفظها وما تقيسه كل قيمة."}
+    check:
+      - {en: "Its page shows Connected, and each value matches the source device's own display.", ar: "تظهر صفحته أنه متصل، وتطابق كل قيمة شاشة الجهاز المصدر."}
+      - {en: "Unplug one device behind it: only that device goes offline.", ar: "افصل جهازاً واحداً خلفه: يجب أن ينقطع ذلك الجهاز وحده."}
+    diagnose:
+      - {en: "Never connected: check the port, the certificate and the clock, then make a new login.", ar: "لم يتصل أبداً: افحص المنفذ والشهادة والساعة، ثم أنشئ تسجيل دخول جديداً."}
+      - {en: "Connected but no readings: the topics arriving are listed on its page. Compare them with the chosen values.", ar: "متصل دون قراءات: المواضيع الواصلة معروضة في صفحته، فقارنها بالقيم المختارة."}
+    replace:
+      - {en: "On the device's page choose Replace device and enter the new identifier. The old login stops at once.", ar: "في صفحة الجهاز اختر استبدال الجهاز وأدخل المعرّف الجديد. يتوقف تسجيل الدخول القديم فوراً."}
+      - {en: "Create a login for the new unit and repeat its settings. The chosen values and the devices behind it stay.", ar: "أنشئ تسجيل دخول للوحدة الجديدة وأعد إعداداتها. تبقى القيم المختارة والأجهزة خلفه."}
+  collector:
+    install:
+      - {en: "Set the computer to start by itself after a power cut and to keep its clock right automatically.", ar: "اضبط الحاسوب ليعمل تلقائياً بعد انقطاع الكهرباء ويضبط ساعته تلقائياً."}
+      - {en: "Add the gateway in the platform, make its connection file and install the site collector with it.", ar: "أضف البوابة في المنصة وأنشئ ملف الاتصال وثبّت جامع البيانات به."}
+      - {en: "Add a connection for each Modbus line and BACnet network.", ar: "أضف اتصالاً لكل خط Modbus وكل شبكة BACnet."}
+    check:
+      - {en: "Its page shows Collector connected and the settings as taken over.", ar: "تظهر صفحته أن جامع البيانات متصل وأنه استلم الإعدادات."}
+      - {en: "Unplug the internet for ten minutes. Afterwards the charts must have no gap.", ar: "افصل الإنترنت عشر دقائق، ثم تأكد أن الرسوم البيانية بلا فجوة."}
+    diagnose:
+      - {en: "Not connected: check the computer, its internet and its clock, then the date on the connection file.", ar: "غير متصل: افحص الحاسوب والإنترنت والساعة، ثم تاريخ ملف الاتصال."}
+      - {en: "Connected but one line is silent: its page names the connection and the reason.", ar: "متصل لكن أحد الخطوط صامت: صفحته تذكر الاتصال والسبب."}
+    replace:
+      - {en: "Install the collector on the new computer. On the gateway's page make a new connection file, which stops the old one.", ar: "ثبّت جامع البيانات على الحاسوب الجديد، ثم أنشئ من صفحة البوابة ملف اتصال جديداً يوقف القديم."}
+      - {en: "If the old disk works, copy the collector-data volume first, so readings not yet sent are kept.", ar: "إن كان القرص القديم يعمل، فانسخ وحدة التخزين collector-data أولاً حتى تبقى القراءات التي لم تُرسل."}
+
+family:
+  energy:
+    - {en: "With a known load running, compare voltage, current and power on each phase. Negative power means a current transformer is the wrong way round.", ar: "مع حمل معروف، قارن الجهد والتيار والقدرة في كل طور. القدرة السالبة تعني أن محول التيار معكوس."}
+    - {en: "Compare the energy counter with the display now and again after 24 hours.", ar: "قارن عداد الطاقة بالشاشة الآن ومرة أخرى بعد 24 ساعة."}
+  water:
+    - {en: "Meter: run a measured volume, such as 100 litres, and compare the counter. The arrow on the body must follow the flow.", ar: "العداد: مرّر حجماً معلوماً مثل 100 لتر وقارن العداد. يجب أن يتبع السهم على الجسم اتجاه الجريان."}
+    - {en: "Tank: measure the sensor height with a tape, enter it, and compare the level with the tank's own gauge.", ar: "الخزان: قِس ارتفاع الحساس بشريط القياس وأدخله، ثم قارن المستوى بمؤشر الخزان."}
+    - {en: "Leak cable: wet it at the far end with a cloth. The alarm must appear, and clear after drying.", ar: "كابل التسرب: بلّل طرفه البعيد بقطعة قماش. يجب أن يظهر الإنذار ثم يزول بعد التجفيف."}
+  thermostat:
+    - {en: "Compare the temperature with a reference thermometer beside it after 30 minutes.", ar: "قارن الحرارة بميزان مرجعي بجانبه بعد 30 دقيقة."}
+    - {en: "Change the setpoint on the wall: the platform must show it. Then try a remote command with someone in the room.", ar: "غيّر درجة الضبط من الجهاز: يجب أن تظهر في المنصة. ثم جرّب أمراً عن بُعد مع وجود شخص في الغرفة."}
+  air_quality:
+    - {en: "Let it warm up as its manual says, then compare it with a calibrated instrument beside it for an hour.", ar: "اتركه حتى يستقر حسب دليله، ثم قارنه بجهاز معاير بجانبه لمدة ساعة."}
+    - {en: "Outdoors with clean air, CO₂ should read near 420 ppm.", ar: "في هواء خارجي نقي يجب أن يقرأ ثاني أكسيد الكربون نحو 420 ppm."}
+  hvac:
+    - {en: "Compare each value with a reference instrument at the same place in the duct or pipe.", ar: "قارن كل قيمة بجهاز مرجعي في الموضع نفسه من المجرى أو الأنبوب."}
+    - {en: "For a valve, damper or output, compare the reported position with what is seen on the equipment, fully open and fully closed.", ar: "للصمام أو المخمد أو المخرج، قارن الموضع المُبلّغ عنه بما يُشاهد على المعدة، مفتوحاً بالكامل ومغلقاً بالكامل."}
+  converter:
+    - {en: "Compare three values from different source devices with their own displays, not with the converter's screen.", ar: "قارن ثلاث قيم من أجهزة مصدر مختلفة بشاشاتها، وليس بشاشة المحوّل."}
+  gateway:
+    - {en: "Record its position, serial number and firmware version in the site file.", ar: "سجّل موقعها ورقمها التسلسلي وإصدار برنامجها في ملف الموقع."}
+  streetlight:
+    - {en: "In daylight with the pole closed off, switch the lamp on, off and to 50%. Someone at the pole must confirm each step.", ar: "نهاراً ومع إغلاق محيط العمود، شغّل المصباح وأطفئه واضبطه على 50%، على أن يؤكد شخص عند العمود كل خطوة."}
+    - {en: "Two channels: check that channel 1 and 2 are the lamps you think they are.", ar: "القناتان: تأكد أن القناة 1 والقناة 2 هما المصباحان المقصودان."}
+  waste:
+    - {en: "Level: enter the measured distance when empty and full, then compare with a half-filled bin.", ar: "المستوى: أدخل المسافة المقاسة عند الفراغ والامتلاء، ثم قارن بحاوية نصف ممتلئة."}
+    - {en: "Weight: compare the empty bin and a known weight. Lid: open it ten times and compare the count.", ar: "الوزن: قارن الحاوية الفارغة ووزناً معلوماً. الغطاء: افتحه عشر مرات وقارن العدد."}
+    - {en: "GPS: compare the position with a phone, outdoors.", ar: "الموقع: قارن الموقع بهاتف في مكان مكشوف."}

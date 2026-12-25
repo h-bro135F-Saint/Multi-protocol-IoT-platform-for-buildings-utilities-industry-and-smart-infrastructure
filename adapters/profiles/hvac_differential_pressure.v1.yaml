@@ -1,0 +1,12 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: hvac_differential_pressure
+version: 1
+protocol: modbus
+decoder: registers
+unit_function: 4
+start: 1
+count: 1
+headline: [differential_pressure_pa]
+fields:
+  - {address: 1, type: i16, scale: 0.1, metric: differential_pressure_pa, missing: 0x7FFF}

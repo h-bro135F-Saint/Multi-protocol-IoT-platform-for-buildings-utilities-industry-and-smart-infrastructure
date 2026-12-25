@@ -1,0 +1,14 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: leak_detector
+version: 1
+protocol: lorawan
+decoder: bytes
+f_port: 14
+length: 3
+headline: [leak_detected, battery_pct]
+fields:
+  - {offset: 0, type: u8, metric: leak_detected}
+  - {offset: 1, type: u8, metric: sensor_cable_fault}
+  - {offset: 2, type: u8, metric: battery_pct, missing: 0xFF}
+device_class: A

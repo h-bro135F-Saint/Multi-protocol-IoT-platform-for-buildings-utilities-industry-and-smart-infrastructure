@@ -1,0 +1,26 @@
+# SIMULATED PROFILE. The layout below was invented for the simulator. What it measures follows the public product page.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+# Version 2 lacked the energy meter each channel has according to the product page.
+model: streetlight_double_pole
+version: 3
+protocol: lorawan
+decoder: bytes
+f_port: 6
+length: 18
+headline: [lamp_on, lamp_power_w]
+fields:
+  - {offset: 0, type: u8, metric: lamp_on, channel: "1"}
+  - {offset: 1, type: u8, metric: dimming_pct, channel: "1"}
+  - {offset: 2, type: u16, scale: 0.1, metric: lamp_power_w, channel: "1"}
+  - {offset: 4, type: u8, metric: lamp_fault, channel: "1"}
+  - {offset: 5, type: u32, scale: 0.001, metric: lamp_energy_kwh, channel: "1"}
+  - {offset: 9, type: u8, metric: lamp_on, channel: "2"}
+  - {offset: 10, type: u8, metric: dimming_pct, channel: "2"}
+  - {offset: 11, type: u16, scale: 0.1, metric: lamp_power_w, channel: "2"}
+  - {offset: 13, type: u8, metric: lamp_fault, channel: "2"}
+  - {offset: 14, type: u32, scale: 0.001, metric: lamp_energy_kwh, channel: "2"}
+# Mains powered: it always listens, so a command goes out at once.
+device_class: C
+commands:
+  - {kind: lamp,    metric: lamp_on,     channels: ["1", "2"], f_port: 6, opcode: 1, type: u8, options: [0, 1]}
+  - {kind: dimming, metric: dimming_pct, channels: ["1", "2"], f_port: 6, opcode: 2, type: u8, min: 0, max: 100, step: 5}

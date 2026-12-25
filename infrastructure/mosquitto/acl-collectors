@@ -1,0 +1,6 @@
+# Site collectors. %u is the name in the collector's own certificate, so each one reaches only its own topics.
+pattern write collector/%u/data/+
+pattern write collector/%u/status
+pattern write collector/%u/check
+pattern read collector/%u/config
+pattern read collector/%u/request

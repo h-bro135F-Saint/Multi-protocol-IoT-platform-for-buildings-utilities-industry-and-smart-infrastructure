@@ -1,0 +1,15 @@
+# For a gateway that runs Zigbee2MQTT, or sends its published messages: https://www.zigbee2mqtt.io/guide/usage/
+# What the catalogue's RF gateway sends is not known until the manufacturer's API document arrives, and neither Z-Wave
+# nor sub-GHz devices are covered here. Its sensors are registered as devices of their own.
+model: gateway_rf
+version: 1
+protocol: mqtt
+decoder: topics
+login: true
+carries: true
+directory: zigbee2mqtt
+headline: [gateway_uptime_h, bridge_running]
+fields:
+  - {topic: bridge/state,  path: state,              metric: bridge_running}
+  - {topic: bridge/health, path: process.uptime_sec, metric: gateway_uptime_h, scale: 0.000277777778}
+  - {topic: bridge/health, path: mqtt.queued,        metric: bridge_queue_depth}

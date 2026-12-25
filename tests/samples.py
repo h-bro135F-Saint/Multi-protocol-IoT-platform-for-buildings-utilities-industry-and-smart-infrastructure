@@ -30,9 +30,11 @@ def pointed(device, event_id, when, *points, access=ACCESS):
         {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "HVAC", "points": list(points)}).encode()
 
 
-def direct(device, event_id, when, **body):
-    return f"devices/{device}/telemetry", json.dumps(
-        {"event_id": event_id, "observed_at": when.isoformat(), **body}).encode()
+def direct(sender, topic, body, when=None):
+    """From the login of `sender`, on a topic of its choice."""
+    if when:
+        body = body | {"time": when.isoformat()}
+    return f"from-device/login-{sender}/{topic}", body if isinstance(body, bytes) else json.dumps(body).encode()
 
 
 def gateway_stats(gateway, when, received, good, sent):
@@ -80,10 +82,29 @@ SAMPLES = {
         {"supply_air_temperature_c": 14.2, "return_air_temperature_c": 24, "duct_static_pressure_pa": 248.5,
          "valve_position_pct": 55, "fan_running": 1}),
     "conv-riyadh-01": ("converter", lambda i, t: direct(
-        "conv-riyadh-01", i, t, health={"queue": 2, "errors": 9, "last_poll_s": 3.5},
-        points=[{"ref": "chiller-1/analog-input,7", "value": 6.7}]),
-        {"bridge_queue_depth": 2, "bridge_errors_total": 9, "bridge_last_poll_age_s": 3.5,
-         "chilled_water_supply_temperature_c": 6.7}),
+        "conv-riyadh-01", "health", {"queue": 2, "errors": 9, "last_poll_s": 3.5}, t),
+        {"bridge_queue_depth": 2, "bridge_errors_total": 9, "bridge_last_poll_age_s": 3.5}),
+    "chiller-riyadh-01": ("other", lambda i, t: direct(
+        "conv-riyadh-01", "chiller-1/analog-input/7", {"value": "6.7", "units": "degreesCelsius"}, t),
+        {"chilled_water_supply_temperature_c": 6.7}),
+    "conv-bms-01": ("converter", lambda i, t: direct(
+        "conv-bms-01", "health", {"queue": 0, "errors": 3, "last_update_s": 12}, t),
+        {"bridge_queue_depth": 0, "bridge_errors_total": 3, "bridge_last_update_age_s": 12}),
+    "rf-gw-riyadh-01": ("gateway", lambda i, t: direct(
+        "rf-gw-riyadh-01", "bridge/health", {"response_time": round(t.timestamp() * 1000), "process": {"uptime_sec": 7200},
+                                             "mqtt": {"connected": True, "queued": 4}}),
+        {"gateway_uptime_h": 2, "bridge_queue_depth": 4}),
+    "0x00158d0001a1b201": ("other", lambda i, t: direct(
+        "rf-gw-riyadh-01", "plant-room-leak",
+        {"water_leak": True, "battery": 93, "linkquality": 120, "voltage": 2995, "last_seen": t.isoformat()}),
+        {"leak_detected": 1, "battery_pct": 93, "link_quality": 120}),
+    "pump-monitor-01": ("other", lambda i, t: direct(  # 113 °F is 45 °C
+        "pump-monitor-01", "status", {"vibration": {"rms": 2.25}, "bearing_f": 113, "running": "ON", "ts": t.timestamp()}),
+        {"vibration_mm_s": 2.25, "bearing_temperature_c": 45, "running": 1}),
+    "a84041000181c006": ("converter", lambda i, t: lorawan(
+        # slot 1 5.5 kW as f32, slot 2 700000.1 kWh as tenths in u32, slot 3 229.8 V, slot 9 not read and not mapped
+        "a84041000181c006", 10, "0140" "40b00000" "0220" "006acfc1" "0300" "000008fa" "0902" "00000000", i, t),
+        {"active_power_kw": 5.5, "energy_import_kwh": 700000.1, "voltage_v": 229.8, **LINK}),
     GATEWAY: ("gateway", lambda i, t: gateway_stats(GATEWAY, t, received=9, good=7, sent=2),
               {"gateway_rx_good": 7, "gateway_rx_damaged": 2, "gateway_tx_sent": 2}),
     "a84041000181c004": ("streetlight", lambda i, t: lorawan(

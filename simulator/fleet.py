@@ -28,6 +28,31 @@ FLEET = [
          name_en="Plant room IoT gateway", name_ar="بوابة إنترنت الأشياء في غرفة المعدات", install={}),
     dict(external_id="conv-riyadh-01", model_key="converter_bacnet_to_mqtt", asset="chiller", via=None,
          name_en="Chiller BACnet converter", name_ar="محول BACnet للمبرد", install={}),
+    dict(external_id="chiller-riyadh-01", model_key="mqtt_device", asset="chiller", via="conv-riyadh-01", topic="chiller-1",
+         plays="chiller", name_en="Chiller 1 controller", name_ar="وحدة تحكم المبرد 1", install={}, points=[
+             dict(ref="analog-input/7|value", label="CH1-CHWS", metric="chilled_water_supply_temperature_c"),
+             dict(ref="analog-input/8|value", label="CH1-CHWR", metric="chilled_water_return_temperature_c"),
+             dict(ref="binary-input/1|value", label="CH1-RUN", metric="running")]),
+    dict(external_id="conv-bms-01", model_key="converter_mqtt_to_bacnet", asset="plant", via=None,
+         name_en="Building system converter", name_ar="محول نظام إدارة المبنى", install={}),
+    dict(external_id="rf-gw-riyadh-01", model_key="gateway_rf", asset="plant", via=None,
+         name_en="Zigbee gateway", name_ar="بوابة Zigbee", install={}),
+    dict(external_id="0x00158d0001a1b201", model_key="mqtt_device", asset="plant", via="rf-gw-riyadh-01",
+         topic="plant-room-leak", plays="zigbee_leak", zigbee=("SJCGQ11LM", "Aqara", "Water leak sensor"),
+         name_en="Plant room leak sensor", name_ar="حساس تسرب غرفة المعدات", install={}, points=[
+             dict(ref="|water_leak", metric="leak_detected"), dict(ref="|battery", metric="battery_pct"),
+             dict(ref="|linkquality", metric="link_quality")]),
+    dict(external_id="pump-monitor-01", model_key="mqtt_device", asset="plant", via=None, plays="pump_monitor",
+         name_en="Booster pump monitor", name_ar="جهاز مراقبة مضخة التعزيز", install={}, points=[
+             dict(ref="status|vibration.rms", label="Vibration", metric="vibration_mm_s"),
+             dict(ref="status|bearing_f", label="Bearing", metric="bearing_temperature_c", scale=5 / 9, offset=-160 / 9),
+             dict(ref="status|running", label="Running", metric="running")]),
+    # Its slots: which register each one carries is set in the converter. The simulated meter behind it is a pump panel.
+    dict(external_id="a84041000181c006", model_key="converter_modbus_to_lorawan", asset="plant", via=GATEWAY,
+         name_en="Pump panel Modbus converter", name_ar="محول Modbus للوحة المضخات", install={}, points=[
+             dict(ref="slot,1", label="Pump panel power", metric="active_power_kw", form=4),
+             dict(ref="slot,2", label="Pump panel energy", metric="energy_import_kwh", form=2, scale=0.1),
+             dict(ref="slot,3", label="Pump panel voltage", metric="voltage_v", form=0, scale=0.1)]),
     dict(external_id="meter-main-01", model_key="energy_single_phase_din", asset="panel", via=EDGE,
          name_en="Main panel meter", name_ar="عداد اللوحة الرئيسية", install={}, wire=("Panel room network", 1)),
     dict(external_id="wmeter-tank-01", model_key="water_meter_12v", asset="tank", via=EDGE,
@@ -68,6 +93,23 @@ SPARE_MODBUS = [dict(external_id="meter-chiller-01", model_key="energy_single_ph
 # A BACnet controller on an MS/TP line behind the AHU controller, which is also a router. It reports in Fahrenheit.
 SPARE_BACNET = dict(external_id="fcu-lobby-01", model_key="hvac_edge_controller_mai_2026", install={},
                     wire=("HVAC network", 205), mstp=(2001, 5))
+# Sending through a registered converter or gateway, but not registered themselves.
+SPARE_MQTT = [
+    dict(external_id="chiller-riyadh-02", model_key="mqtt_device", via="conv-riyadh-01", topic="chiller-2", plays="chiller",
+         install={}, points=[dict(ref="analog-input/7|value", metric="chilled_water_supply_temperature_c"),
+                             dict(ref="analog-input/8|value", metric="chilled_water_return_temperature_c")]),
+    dict(external_id="0x00158d0001a1b202", model_key="mqtt_device", via="rf-gw-riyadh-01", topic="store room/climate",
+         plays="zigbee_climate", zigbee=("WSDCGQ11LM", "Aqara", "Temperature and humidity sensor"), install={},
+         points=[dict(ref="|temperature", metric="temperature_c"), dict(ref="|humidity", metric="humidity_pct"),
+                 dict(ref="|battery", metric="battery_pct"), dict(ref="|linkquality", metric="link_quality")]),
+    dict(external_id="0x00158d0001a1b203", model_key="mqtt_device", via="rf-gw-riyadh-01", topic="corridor-motion",
+         plays="zigbee_motion", zigbee=("RTCGQ11LM", "Aqara", "Motion sensor"), install={},
+         points=[dict(ref="|occupancy", metric="motion_detected"), dict(ref="|illuminance", metric="light_lux"),
+                 dict(ref="|battery", metric="battery_pct"), dict(ref="|linkquality", metric="link_quality")]),
+]
+# What the demo's building system converter shows: (name, device, metric).
+SHARED = [("tank/level", "a84041000181c001", "level_pct"), ("main-panel/power", "meter-main-01", "active_power_kw")]
+BMS_INSTANCE = 310  # the BACnet device that converter is on the site network
 # A second customer with its own gateway, so tenant separation can be seen and tested.
 OTHER_FLEET = [
     dict(external_id=FARM_GATEWAY, model_key="gateway_lorawan_outdoor", asset="roof", via=None,

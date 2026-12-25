@@ -28,19 +28,28 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
   // "Add" beside a controller that a search found brings its place along.
   const from = useSearchParams();
   const instance = device ? null : from.get("instance");
+  const [through, setThrough] = useState(device?.gateway_device_id ?? from.get("gateway") ?? "");
+  // Sends its own format, directly or through a gateway or converter that passes MQTT messages on.
+  const free = !!model?.free_format;
+  const alone = model?.protocol === "mqtt" && !free;
   const bacnet = model?.protocol === "bacnet";
   const wired = bacnet || model?.protocol === "modbus";
   const searched = models.data?.filter((m) => m.protocol === "bacnet" && m.profile_version);
   useEffect(() => {
     if (instance && searched?.length === 1) setModelKey((now) => now || searched[0].key);
   }, [instance, searched]);
+  const topic = device ? null : from.get("topic");
+  const freeModel = models.data?.find((m) => m.free_format);
+  useEffect(() => {
+    if (topic && freeModel) setModelKey((now) => now || freeModel.key);
+  }, [topic, freeModel]);
 
   const { busy, done, run, onSubmit, problem } = useSubmit(async (form) => {
     const install = Object.fromEntries(fields.filter((f) => text(form, f)).map((f) => [f, Number(form.get(f))]));
     const shared = {
       name_en: text(form, "name_en"), name_ar: text(form, "name_ar"), asset_id: text(form, "asset_id") || null,
       expected_interval_s: readDuration(form, "interval"), install,
-      ...(wired ? { wire: { connection_id: text(form, "connection"), address: Number(form.get("unit")) } } : { gateway_device_id: text(form, "gateway") || null }),
+      ...(wired ? { wire: { connection_id: text(form, "connection"), address: Number(form.get("unit")) } } : { gateway_device_id: text(form, "gateway") || null, ...(free ? { topic: text(form, "topic") || null } : {}) }),
     };
     if (device) {
       await call(`devices/${device.id}`, shared, "PATCH");
@@ -70,7 +79,7 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
               ))}
             </select>
           </Field>
-          <Field label={t.identifier} hint={t.identifierHint}><input name="external_id" required maxLength={64} pattern="[A-Za-z0-9._:\-]+" dir="ltr" defaultValue={instance ? `bacnet-${instance}` : undefined} /></Field>
+          <Field label={t.identifier} hint={t.identifierHint}><input name="external_id" required maxLength={64} pattern="[A-Za-z0-9._:\-]+" dir="ltr" defaultValue={instance ? `bacnet-${instance}` : from.get("identifier") ?? undefined} /></Field>
         </>
       )}
       <Names en={device?.name_en} ar={device?.name_ar} />
@@ -100,12 +109,13 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
             <input name="unit" type="number" required min={bacnet ? 0 : 1} max={bacnet ? 4194302 : 255} defaultValue={device?.wire?.address ?? instance ?? undefined} dir="ltr" />
           </Field>
         </>
-      ) : <Field label={t.through}>
-        <select name="gateway" defaultValue={device?.gateway_device_id ?? ""}>
-          <option value="">{t.direct}</option>
-          {gateways.map((g) => <option key={g.id} value={g.id}>{pick(g, "name")}</option>)}
+      ) : !alone && <Field label={t.through} hint={free ? t.throughHint : undefined}>
+        <select name="gateway" value={through} onChange={(e) => setThrough(e.target.value)}>
+          <option value="">{free ? t.ownLogin : t.direct}</option>
+          {(free ? devices.data.filter((g) => g.carries && g.id !== device?.id) : gateways.filter((g) => !g.carries)).map((g) => <option key={g.id} value={g.id}>{pick(g, "name")}</option>)}
         </select>
       </Field>}
+      {free && through && <Field label={t.topic} hint={t.topicHint}><input name="topic" required maxLength={200} dir="ltr" pattern="[^+#\|\/]([^+#\|]*[^+#\|\/])?" defaultValue={device?.topic ?? topic ?? undefined} /></Field>}
       <Duration name="interval" label={t.interval} seconds={device?.expected_interval_s ?? 600} min={0.01} />
       {fields.length > 0 && (
         <fieldset key={modelKey}>

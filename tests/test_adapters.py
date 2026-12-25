@@ -1,9 +1,10 @@
+import base64
 import json
 
 import pytest
 from app.catalogue import FAMILIES
 
-from adapters.common.envelope import DecodeError
+from adapters.common.envelope import DecodeError, NativeMessage
 from adapters.registry import (
     WIDTH,
     DeviceContext,
@@ -13,20 +14,28 @@ from adapters.registry import (
     profiles,
     register_reads,
 )
-from connectors.parse import parse
-from simulator.encode import as_bytes, message, profile_of
+from connectors.parse import parse as parse_common
+from simulator.encode import as_bytes, message, mqtt_messages, profile_of, uplink
 from simulator.fleet import FLEET, GATEWAY
-from simulator.physics import measure
+from simulator.physics import play
 from tests.samples import ACCESS, SAMPLES, TANK, collected, lorawan, pointed
 
 BY_ID = {d["external_id"]: d for d in FLEET}
+
+
+def parse(topic, payload, below=""):
+    if not topic.startswith("from-device/"):
+        return parse_common(topic, payload)
+    rest = topic.split("/", 2)[2]
+    return NativeMessage(protocol="mqtt", external_id="", event_id="e", observed_at="2026-01-01T00:00:00Z", payload={
+        "topic": rest[len(below) + 1:] if below else rest, "body": json.loads(payload)})
 
 
 def run(external_id, topic_payload, install=None):
     d = BY_ID[external_id]
     profile = profile_of(d["model_key"])
     ctx = DeviceContext(d["install"] if install is None else install, d.get("points", profile.get("points", [])))
-    return profile, decode(profile, parse(*topic_payload), ctx)
+    return profile, decode(profile, parse(*topic_payload, d.get("topic", "")), ctx)
 
 
 @pytest.mark.parametrize("device", SAMPLES)
@@ -43,8 +52,17 @@ def test_simulated_device_keeps_the_contract(device, at):
     """Everything a device sends is a known metric, with the dictionary's unit, that its profile declares."""
     d = BY_ID[device]
     when = at(0)
-    topic, body = message(d, measure(d["model_key"], d["install"], when.timestamp(), 100), when, GATEWAY, ACCESS)
-    profile, metrics = run(device, (topic, as_bytes(body)))
+    values, metrics = play(d, when.timestamp(), 100), []
+    if profile_of(d["model_key"])["decoder"] == "topics":
+        messages = mqtt_messages(d, values, when, "login-x")
+    else:
+        messages = [message(d, values, when, GATEWAY, ACCESS)]
+        if profile_of(d["model_key"])["decoder"] == "slots":
+            port, data = uplink(d, profile_of(d["model_key"]), values, health=True)
+            messages.append((messages[0][0], messages[0][1] | {"fPort": port, "data": base64.b64encode(data).decode()}))
+    for topic, body in messages:
+        profile, part = run(device, (topic, as_bytes(body)))
+        metrics += part
     assert {m.name for m in metrics} == capabilities(profile, BY_ID[device].get("points"))
     assert all(m.unit == metric_dictionary()[m.name]["unit"] and m.quality == "good" for m in metrics)
 
@@ -53,7 +71,7 @@ def test_catalogue_is_complete():
     assert [len(models) for *_, models in FAMILIES] == [5, 4, 2, 4, 11, 3, 3, 2, 4]
     keys = [m[0] for *_, models in FAMILIES for m in models]
     assert len(set(keys)) == 38
-    assert {model for model, _ in profiles()} <= set(keys)
+    assert {model for model, _ in profiles()} - {"mqtt_device"} <= set(keys)
 
 
 def test_every_metric_has_both_languages():

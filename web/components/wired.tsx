@@ -49,12 +49,12 @@ export function CheckPanel({ device: d, metrics, canTest }: { device: Device; me
       <h2>{t.test}</h2>
       {canTest && (
         <>
-          <p className="soft">{t.testHint}</p>
+          <p className="soft">{d.wire ? t.testHint : t.newestHint}</p>
           <div className="row">
             <button className="primary" disabled={start.busy || last?.status === "pending"} onClick={() => start.run(async () => {
               await call(`devices/${d.id}/checks`, {});
               await checks.reload();
-            })}>{t.runTest}</button>
+            })}>{d.wire ? t.runTest : t.takeNewest}</button>
             {last?.status === "pending" && <span role="status">{t.testRunning}</span>}
             {start.problem}
           </div>
@@ -112,11 +112,11 @@ function Result({ check, device: d, metrics, canCompare, onSaved }: {
         ))}</tbody>
       </table></div>
       {check.note && <p>{t.note}: {check.note}</p>}
-      <details><summary>{d.wire?.transport === "bacnet_ip" ? t.rawPoints : t.rawRegisters}</summary>
-        {check.blocks?.map((b) => "ref" in b
+      {check.blocks && <details><summary>{d.wire?.transport === "bacnet_ip" ? t.rawPoints : t.rawRegisters}</summary>
+        {check.blocks.map((b) => "ref" in b
           ? <pre key={b.ref} dir="ltr">{b.ref} = {b.value}{b.fault && ` (${t.quality.sensor_fault})`}</pre>
           : <pre key={`${b.function}-${b.start}`} dir="ltr">{t.registerBlock(b.function, b.start)}{"\n"}{b.registers.join(" ")}</pre>)}
-      </details>
+      </details>}
       {canCompare && (
         <>
           <Field label={t.note}><input name="note" maxLength={500} /></Field>

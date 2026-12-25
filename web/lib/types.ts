@@ -7,7 +7,7 @@ export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
   id: string; external_id: string; family_key: string; model_status: ModelStatus; protocol: string; headline: string[];
   asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
   timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
-  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; wire: Wire | null; mappable: boolean; points: Point[]; collects: boolean; install: Record<string, number>;
+  latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; wire: Wire | null; mappable: boolean; points: Point[]; collects: boolean; carries: boolean; receives: boolean; connects: boolean; topic: string | null; decoder: string; install: Record<string, number>;
 };
 /** What the LoRaWAN network server knows about a device. */
 export type Link = {
@@ -44,8 +44,8 @@ export type Command = {
 export type Site = Named<"name"> & { id: string; timezone: string };
 export type Asset = Named<"name"> & { id: string; site_id: string; parent_id: string | null; asset_type: string };
 export type Family = Named<"name"> & { key: string };
-export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified";
-export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus; profile_version: number | null; protocol: string | null; needs_join_key: boolean | null; install_fields: { required: string[]; optional: string[] } };
+export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified" | "generic";
+export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; note: string; status: ModelStatus; profile_version: number | null; protocol: string | null; needs_join_key: boolean | null; free_format: boolean | null; carries: boolean; install_fields: { required: string[]; optional: string[] } };
 export type MetricSpec = { unit: string; kind: "gauge" | "counter" | "state"; en: string; ar: string; states?: Record<string, { en: string; ar: string }> };
 export type Overview = {
   devices: { total: number; online: number }; alarms: { open: number; critical: number };
@@ -68,3 +68,10 @@ export type Rule = Named<"name"> & { id: string; kind: "threshold" | "offline"; 
 export type Me = Named<"tenant"> & { name: string; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
 export type RawEvent = { id: number; topic: string; payload: string; received_at: string; status: "accepted" | "rejected"; error: string | null; duplicate_count: number };
 export type History = { bucket_s: number; start: string; end: string; series: { channel: string; points: { at: string; avg: number | null; min: number | null; max: number | null }[] }[] };
+
+export type Login = { username: string; created_at?: string; heard_at?: string | null; host: string; port: number; send_to: string; listen_to: string };
+export type MqttState = {
+  login: Login | null;
+  behind: { topic: string; device_id: string | null; seen_at: string | null; address?: string; vendor?: string; model?: string; description?: string }[];
+};
+export type Shared = { id: string; source_id: string; metric: string; channel: string; topic: string; sent_at: string | null; sent: { value: number | null; unit: string; state: "good" | "bad"; time: string | null } | null };

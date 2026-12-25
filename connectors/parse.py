@@ -7,7 +7,7 @@ Topics
   collector/{accessId}/data/{deviceId}         registers or object values read by a site collector
   collector/{accessId}/status                  the collector's own health and that of its devices
   collector/{accessId}/check                   result of a commissioning test or a search
-  devices/{deviceId}/telemetry                 device or gateway that speaks MQTT itself
+  from-device/{login}/...                      device, gateway or converter that connects itself; see app/external.py
 """
 
 import base64
@@ -23,7 +23,7 @@ from google.protobuf.message import DecodeError as ProtobufError
 from adapters.common.envelope import DecodeError, NativeMessage
 
 SUBSCRIPTIONS = ["application/+/device/+/event/+", "+/gateway/+/event/stats", "collector/+/data/+", "collector/+/status",
-                 "collector/+/check", "devices/+/telemetry"]
+                 "collector/+/check", "from-device/#"]
 MAX_PAYLOAD = 64 * 1024
 MAX_SEARCH = 1024 * 1024  # a controller can have a thousand points
 
@@ -48,7 +48,7 @@ class CheckResult:
 def device_in_topic(topic: str) -> tuple[str, str | None] | None:
     """(device id, collector access id) named by a topic, for messages whose content cannot be read."""
     match topic.split("/"):
-        case ["application", _, "device", device_id, "event", "up"] | ["devices", device_id, "telemetry"]:
+        case ["application", _, "device", device_id, "event", "up"]:
             return device_id, None
         case [_, "gateway", gateway_id, "event", "stats"]:
             return gateway_id, None
@@ -92,9 +92,6 @@ def parse(topic: str, payload: bytes) -> NativeMessage | LinkEvent | CheckResult
                 return NativeMessage(protocol=protocol, external_id=device_id, event_id=body["event_id"],
                                      observed_at=body["observed_at"], payload=body, gateway_id=access_id,
                                      source={"gateway_id": access_id, "endpoint": str(body.get("endpoint", ""))})
-            case ["devices", device_id, "telemetry"]:
-                return NativeMessage(protocol="mqtt", external_id=device_id, event_id=body["event_id"],
-                                     observed_at=body["observed_at"], payload=body)
     except (KeyError, TypeError, ValueError, AttributeError, binascii.Error) as exc:
         raise DecodeError(f"message is missing or has invalid fields ({type(exc).__name__})") from exc
     raise DecodeError("unknown topic")

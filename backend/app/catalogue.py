@@ -7,6 +7,9 @@ LW, MB, BN, MQ = "LoRaWAN", "Modbus", "BACnet", "MQTT"
 DOUBT = "Public pages disagree on the interface. Confirm with the datasheet."
 
 # family key, English, Arabic, [(model key, English, Arabic, listed protocols, note)]
+# Not in the catalogue: for equipment of other makers.
+OTHER = ("other", "Other devices", "أجهزة أخرى", [("mqtt_device", "Other MQTT device", "جهاز MQTT آخر", [MQ], "")])
+
 FAMILIES = [
     ("energy", "Energy meters", "عدادات الطاقة", [
         ("energy_single_phase_din", "Single-phase DIN-rail Modbus meter", "عداد أحادي الطور لسكة DIN", [MB], ""),

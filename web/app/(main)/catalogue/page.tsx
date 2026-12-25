@@ -5,7 +5,7 @@ import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type { Family, Model } from "@/lib/types";
 
-const TONES = { awaiting_datasheet: "off", simulated: "warning", certified: "good" } as const;
+const TONES = { awaiting_datasheet: "off", simulated: "warning", certified: "good", generic: "off" } as const;
 
 export default function CataloguePage() {
   const { t, pick } = useI18n();

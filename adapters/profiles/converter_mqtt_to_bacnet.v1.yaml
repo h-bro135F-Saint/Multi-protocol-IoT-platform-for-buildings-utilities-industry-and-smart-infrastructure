@@ -1,0 +1,13 @@
+# SIMULATED PROFILE. The health report below was invented for the simulator. Replace it with the manufacturer's (as a
+# new version) before connecting a real one. The converter shows chosen platform readings to a building system.
+model: converter_mqtt_to_bacnet
+version: 1
+protocol: mqtt
+decoder: topics
+login: true
+receives: true
+headline: [bridge_last_update_age_s, bridge_errors_total]
+fields:
+  - {topic: health, path: queue,         metric: bridge_queue_depth}
+  - {topic: health, path: errors,        metric: bridge_errors_total}
+  - {topic: health, path: last_update_s, metric: bridge_last_update_age_s}

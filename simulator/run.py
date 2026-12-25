@@ -1,6 +1,6 @@
 """Plays the simulated fleet live, including the faults real devices produce.
 
-MQTT devices publish to the broker. LoRaWAN devices go through simulated gateways to ChirpStack. Modbus meters and
+Devices with a login of their own publish to the broker; see direct.py. LoRaWAN devices go through simulated gateways to ChirpStack. Modbus meters and
 BACnet controllers wait to be asked, by the site collector.
 """
 
@@ -14,13 +14,15 @@ import signal
 import threading
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import paho.mqtt.client as mqtt
 from chirpstack_api import gw
 
 from adapters.registry import metric_dictionary
 from simulator.bacnet import serve_bacnet
-from simulator.encode import as_bytes, gateway_stats, lorawan_payload, message, profile_of, read_command
+from simulator.direct import connect
+from simulator.encode import as_bytes, gateway_stats, profile_of, read_command, uplink
 from simulator.fleet import (
     CONNECTIONS,
     FARM_GATEWAY,
@@ -32,11 +34,12 @@ from simulator.fleet import (
     SPARE,
     SPARE_BACNET,
     SPARE_MODBUS,
+    SPARE_MQTT,
     app_key,
 )
 from simulator.lorawan import JOIN_ACCEPT, LorawanDevice
 from simulator.modbus import ModbusServer, registers
-from simulator.physics import measure, obey
+from simulator.physics import measure, obey, play
 
 log = logging.getLogger("simulator")
 INTERVAL = int(os.environ.get("SIM_INTERVAL_S", "10"))
@@ -106,7 +109,7 @@ class Node:
         self.settings: dict = {}
         if self.profile.get("device_class") == "C":
             self.radio.battery_pct = None  # mains powered
-        self.cycle = 0
+        self.cycle = self.reports = 0
         self.lock = threading.Lock()
         gateway.devices.append(self)
 
@@ -115,10 +118,11 @@ class Node:
             if not self.radio.session:
                 self.gateway.up(self.radio.join_request())
                 return
-            values = obey(measure(self.device["model_key"], self.device["install"], time.time(), self.cycle),
-                          self.settings)
-            data = lorawan_payload(self.profile, change(values) if change else values)
-            frame = self.radio.uplink(self.profile["f_port"], data[:len(data) // 2] if cut else data)
+            values = obey(play(self.device, time.time(), self.cycle), self.settings)
+            port, data = uplink(self.device, self.profile, change(values) if change else values,
+                                health=self.reports % 6 == 0)
+            self.reports += 1
+            frame = self.radio.uplink(port, data[:len(data) // 2] if cut else data)
             self.gateway.up(frame)
         if twice:
             time.sleep(0.5)
@@ -191,16 +195,14 @@ def main() -> None:
     client.connect_async(os.environ.get("MQTT_HOST", "localhost"), int(os.environ.get("MQTT_PORT", "1883")))
     client.loop_start()
 
-    nodes, wired = [], []
+    nodes = []
     for device, home in [*((d, GATEWAY) for d in [*FLEET, *SPARE]), *((d, FARM_GATEWAY) for d in OTHER_FLEET)]:
         profile = profile_of(device["model_key"])
-        if profile["protocol"] in ("modbus", "bacnet") or profile.get("collector"):
-            continue
-        if profile["protocol"] != "lorawan":
-            wired.append(device)
-        elif device["external_id"] not in gateways:
+        if profile["protocol"] == "lorawan" and device["external_id"] not in gateways:
             nodes.append(Node(device, gateways[home]))
 
+    logins = Path(os.environ.get("LOGINS_FILE", "/nowhere"))
+    direct = connect([*FLEET, *SPARE_MQTT], json.loads(logins.read_text()) if logins.exists() else {})
     threading.Thread(target=lambda: asyncio.run(serve_site()), daemon=True).start()
     started = time.time()
     while not stopping.is_set():
@@ -220,24 +222,11 @@ def main() -> None:
             node.report(out_of_range if roll < 0.03 else None, cut=0.03 <= roll < 0.04, twice=0.04 <= roll < 0.05)
         for gateway in gateways.values():
             gateway.stats()
-        for device in wired:
-            name = device["external_id"]
-            roll = random.random()
-            if roll < 0.02:
-                log.info("fault: %s skips a message", name)
-                continue
-            values = measure(device["model_key"], device["install"], now, cycle)
-            topic, body = message(device, out_of_range(values) if roll < 0.03 else values,
-                                  datetime.fromtimestamp(now, UTC), GATEWAY)
-            payload = as_bytes(body)
-            if roll < 0.03:
-                log.info("fault: %s sends an impossible value", name)
-            elif roll < 0.04:
-                log.info("fault: %s sends a damaged message", name)
-                payload = payload[:len(payload) // 2]
-            for _ in range(2 if 0.04 <= roll < 0.07 else 1):
-                client.publish(topic, payload, qos=1)
+        for sender in direct:
+            sender.report(now, cycle, out_of_range)
         stopping.wait(max(0, INTERVAL - (time.time() - now)))
+    for sender in direct:
+        sender.stop()
     client.disconnect()
     client.loop_stop()
 

@@ -1,0 +1,8 @@
+# Any device that sends its own message format over MQTT, directly or through a gateway or converter. Nothing about its
+# messages is assumed: which value means what is chosen for each device in the platform.
+model: mqtt_device
+version: 1
+protocol: mqtt
+decoder: topics
+headline: []
+points: []

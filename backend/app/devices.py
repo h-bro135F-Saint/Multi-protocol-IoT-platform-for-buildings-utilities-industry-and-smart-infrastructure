@@ -11,7 +11,14 @@ from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from adapters.registry import INSTALL_FIELDS, capabilities, install_error, metric_dictionary, profiles
+from adapters.registry import (
+    INSTALL_FIELDS,
+    capabilities,
+    install_error,
+    metric_dictionary,
+    profiles,
+    uses_join,
+)
 from app.auth import Current, Db, Manager
 from app.db import audit
 from app.engine import reset_rule
@@ -20,6 +27,7 @@ from app.network import NetworkUnavailable, network
 router = APIRouter(tags=["registry"])
 log = logging.getLogger("registry")
 WIRED = ("modbus", "bacnet")  # read by a site collector
+REFS = {"points": r"[A-Za-z0-9/_.-]{1,80},[0-9]{1,7}", "slots": r"slot,[0-9]{1,3}", "topics": r"[^|]{0,200}\|.{0,200}"}
 
 DEVICE_SQL = """
 SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gateway_device_id, d.install,
@@ -35,7 +43,11 @@ SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gatew
                  FROM latest_device_state l WHERE l.device_id = d.id), '[]') AS latest,
        to_jsonb(k) - 'device_id' AS link,
        to_jsonb(mb) - 'device_id' - 'tenant_id' || jsonb_build_object('connection', mc.name, 'transport', mc.transport) AS wire,
-       coalesce((p.definition->>'collector')::boolean, false) AS collects
+       coalesce((p.definition->>'collector')::boolean, false) AS collects,
+       coalesce((p.definition->>'carries')::boolean, false) AS carries,
+       coalesce((p.definition->>'receives')::boolean, false) AS receives,
+       ch.topic, p.definition->>'decoder' = 'topics' AND ch.topic IS NULL AS connects,
+       p.definition->>'decoder' AS decoder
 FROM devices d
 JOIN device_models m ON m.key = d.model_key
 JOIN device_families f ON f.key = m.family_key
@@ -45,6 +57,7 @@ LEFT JOIN assets a ON a.id = d.asset_id
 LEFT JOIN lorawan_links k ON k.device_id = d.id
 LEFT JOIN wired_devices mb ON mb.device_id = d.id
 LEFT JOIN site_connections mc ON mc.id = mb.connection_id
+LEFT JOIN mqtt_children ch ON ch.device_id = d.id
 WHERE d.tenant_id = %(tenant)s"""
 
 
@@ -76,6 +89,7 @@ class DeviceIn(BaseModel):
     join_eui: str = Field("0" * 16, pattern=r"^[0-9A-Fa-f]{16}$")
     app_key: str | None = Field(None, pattern=r"^[0-9A-Fa-f]{32}$")
     wire: Wiring | None = None
+    topic: str | None = Field(None, max_length=200)
 
 
 class JoinKey(BaseModel):
@@ -91,12 +105,13 @@ class DevicePatch(BaseModel):
     install: dict[str, float] | None = None
     expected_interval_s: int | None = Field(None, ge=1, le=7 * 86400)
     wire: Wiring | None = None
+    topic: str | None = Field(None, max_length=200)
 
 
 class Point(BaseModel):
-    """One object of a controller, and what it measures here. value = raw * scale + offset"""
+    """One value of a controller, converter or MQTT device, and what it measures here. value = raw * scale + offset"""
 
-    ref: str = Field(pattern=r"^[A-Za-z0-9/_.-]{1,80},[0-9]{1,7}$")
+    ref: str = Field(min_length=1, max_length=300, pattern=r"^[^\x00-\x1f\x7f]+$")
     label: str = Field("", max_length=80)
     metric: str
     channel: str = Field("", max_length=40)
@@ -137,7 +152,9 @@ def families(session: Current, db: Db):
 @router.get("/device-models")
 def models(session: Current, db: Db):
     rows = db.execute("""SELECT m.*, p.version AS profile_version, p.protocol, p.definition->>'derived' AS derived,
-                                p.definition->>'decoder' = 'bytes' AS needs_join_key
+                                p.definition->>'decoder' IN ('bytes','slots') AS needs_join_key,
+                                p.definition->>'decoder' = 'topics' AND NOT p.definition ? 'login' AS free_format,
+                                coalesce((p.definition->>'carries')::boolean, false) AS carries
                          FROM device_models m JOIN device_families f ON f.key = m.family_key
                          LEFT JOIN LATERAL (SELECT * FROM device_profiles WHERE model_key = m.key
                                             ORDER BY version DESC LIMIT 1) p ON true
@@ -198,12 +215,19 @@ def _with_capabilities(db, rows: list[dict]) -> list[dict]:
                            for c in profile.get("commands", [])]
         row["joins"] = uses_join(profile)
         row["mappable"] = "points" in profile
+        row["headline"] = row["headline"] or list(dict.fromkeys(p["metric"] for p in row["points"]))[:2]
     return rows
 
 
-def _check_gateway(db, gateway_id, tenant_id: str) -> None:
+def _check_gateway(db, gateway_id, tenant_id: str, definition: dict) -> None:
     if gateway_id:
         gateway = owned(db, "devices", gateway_id, tenant_id)
+        if definition["decoder"] == "topics":
+            if definition.get("login"):
+                raise HTTPException(422, "This device connects to the platform itself")
+            if not profiles()[(gateway["model_key"], gateway["profile_version"])].get("carries"):
+                raise HTTPException(422, "Choose a gateway or converter that passes on MQTT messages")
+            return
         family = db.execute("SELECT family_key FROM device_models WHERE key = %s", [gateway["model_key"]]).fetchone()
         if family["family_key"] != "gateway":
             raise HTTPException(422, "Choose a gateway")
@@ -221,6 +245,15 @@ def _wired_gateway(db, wire: dict | None, protocol: str, tenant_id: str) -> UUID
     if connection["own_instance"] == wire["address"]:
         raise HTTPException(422, "This is the collector's own device number")
     return connection["gateway_device_id"]
+
+
+def _check_topic(gateway_id, topic: str | None, definition: dict) -> None:
+    """Behind a gateway, a device is known by where its topics begin. One with its own login needs no topic."""
+    if definition["decoder"] != "topics" or not gateway_id:
+        if topic:
+            raise HTTPException(422, "Only a device behind an MQTT gateway or converter has a topic")
+    elif not topic or not re.fullmatch(r"[^+#|/\x00-\x1f\x7f][^+#|\x00-\x1f\x7f]*", topic) or topic.endswith("/"):
+        raise HTTPException(422, "Enter the topic without + # | and without / at either end")
 
 
 def _check_install(definition: dict, install: dict) -> None:
@@ -242,7 +275,8 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
         values["gateway_device_id"] = _wired_gateway(db, values["wire"], definition["protocol"], session.tenant_id)
     elif body.wire:
         raise HTTPException(422, "This device is not read by a site collector")
-    _check_gateway(db, values["gateway_device_id"], session.tenant_id)
+    _check_gateway(db, values["gateway_device_id"], session.tenant_id, definition)
+    _check_topic(values["gateway_device_id"], body.topic, definition)
     _check_install(definition, body.install)
     if definition["protocol"] == "lorawan":
         values["external_id"] = body.external_id.lower()
@@ -265,12 +299,9 @@ def create_device(body: DeviceIn, session: Manager, db: Db):
 def _taken(exc: UniqueViolation) -> HTTPException:
     if exc.diag.table_name == "wired_devices":
         return HTTPException(409, "Another device already uses this number on this connection")
+    if exc.diag.table_name == "mqtt_children":
+        return HTTPException(409, "Another device already uses this topic")
     return HTTPException(409, "This device identifier is already registered")
-
-
-def uses_join(definition: dict) -> bool:
-    """LoRaWAN sensors join with a key. A LoRaWAN gateway is only known by its identifier."""
-    return definition["protocol"] == "lorawan" and definition["decoder"] == "bytes"
 
 
 @contextmanager
@@ -314,7 +345,15 @@ def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
     if d.get("wire"):
         db.execute("INSERT INTO wired_devices (device_id, tenant_id, connection_id, address) VALUES (%s,%s,%s,%s)",
                    [row["id"], tenant_id, d["wire"]["connection_id"], d["wire"]["address"]])
+    if d.get("topic"):
+        _place_behind(db, tenant_id, row["id"], d["gateway_device_id"], d["topic"])
     return row
+
+
+def _place_behind(db, tenant_id, device_id, parent_id, topic: str) -> None:
+    db.execute("""INSERT INTO mqtt_children (device_id, tenant_id, parent_id, topic) VALUES (%s,%s,%s,%s)
+                  ON CONFLICT (device_id) DO UPDATE SET parent_id = excluded.parent_id, topic = excluded.topic""",
+               [device_id, tenant_id, parent_id, topic])
 
 
 def insert_points(db, tenant_id, device_id, points: list[dict]) -> None:
@@ -329,11 +368,14 @@ def insert_points(db, tenant_id, device_id, points: list[dict]) -> None:
 def set_points(device_id: UUID, body: Points, session: Manager, db: Db):
     """Replaces the list of points. Readings stored before keep the meaning they had."""
     row = owned(db, "devices", device_id, session.tenant_id, lock=True)
-    if "points" not in profiles()[(row["model_key"], row["profile_version"])]:
+    definition = profiles()[(row["model_key"], row["profile_version"])]
+    if "points" not in definition:
         raise HTTPException(422, "This model has a fixed list of measurements")
     points = [p.model_dump() for p in body.points]
     if any(p["metric"] not in metric_dictionary() for p in points):
         raise HTTPException(422, "Choose a measurement from the list")
+    if not all(re.fullmatch(REFS[definition["decoder"]], p["ref"]) for p in points):
+        raise HTTPException(422, "Choose the points from the list")
     if any(p["scale"] == 0 for p in points):
         raise HTTPException(422, "The factor cannot be zero")
     if len({p["ref"] for p in points}) < len(points):
@@ -363,7 +405,7 @@ def set_points(device_id: UUID, body: Points, session: Manager, db: Db):
 def update_device(device_id: UUID, body: DevicePatch, session: Manager, db: Db):
     existing = owned(db, "devices", device_id, session.tenant_id)
     changes = body.model_dump(exclude_unset=True)
-    if any(value is None for key, value in changes.items() if key not in ("asset_id", "gateway_device_id")):
+    if any(value is None for key, value in changes.items() if key not in ("asset_id", "gateway_device_id", "topic")):
         raise HTTPException(422, "This cannot be left empty")
     _check_asset(db, changes.get("asset_id"), existing["site_id"], session.tenant_id)
     definition = profiles()[(existing["model_key"], existing["profile_version"])]
@@ -383,7 +425,19 @@ def update_device(device_id: UUID, body: DevicePatch, session: Manager, db: Db):
     if "gateway_device_id" in changes:
         if changes["gateway_device_id"] == device_id:
             raise HTTPException(422, "A device cannot be its own gateway")
-        _check_gateway(db, changes["gateway_device_id"], session.tenant_id)
+        _check_gateway(db, changes["gateway_device_id"], session.tenant_id, definition)
+    if definition["decoder"] == "topics" and ("gateway_device_id" in changes or "topic" in changes):
+        _check_topic(new["gateway_device_id"], changes.get("topic"), definition)
+        if changes.get("topic"):
+            try:
+                with db.transaction():
+                    _place_behind(db, session.tenant_id, device_id, new["gateway_device_id"], changes["topic"])
+            except UniqueViolation as exc:
+                raise _taken(exc) from exc
+            # It no longer speaks for itself.
+            db.execute("UPDATE mqtt_logins SET revoked_at = now() WHERE device_id = %s AND revoked_at IS NULL", [device_id])
+        else:
+            db.execute("DELETE FROM mqtt_children WHERE device_id = %s", [device_id])
     if "install" in changes:
         _check_install(definition, changes["install"])
     if new["asset_id"] != existing["asset_id"]:

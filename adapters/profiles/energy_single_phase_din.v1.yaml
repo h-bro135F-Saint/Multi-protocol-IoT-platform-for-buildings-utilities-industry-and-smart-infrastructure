@@ -1,0 +1,17 @@
+# SIMULATED PROFILE. The byte/register/point layout below was invented for the simulator.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: energy_single_phase_din
+version: 1
+protocol: modbus
+decoder: registers
+unit_function: 4
+start: 0
+count: 9
+headline: [active_power_kw, energy_import_kwh]
+fields:
+  - {address: 0, type: u16, scale: 0.1,   metric: voltage_v}
+  - {address: 1, type: u32, scale: 0.001, metric: current_a}
+  - {address: 3, type: i32, scale: 0.001, metric: active_power_kw}
+  - {address: 5, type: i16, scale: 0.001, metric: power_factor}
+  - {address: 6, type: u16, scale: 0.01,  metric: frequency_hz}
+  - {address: 7, type: u32, scale: 0.01,  metric: energy_import_kwh}

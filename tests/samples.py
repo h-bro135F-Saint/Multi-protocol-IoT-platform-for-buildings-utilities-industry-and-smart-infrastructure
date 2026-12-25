@@ -1,0 +1,77 @@
+"""Hand-worked samples: raw input written out by hand, expected values calculated by hand.
+
+They do not use the simulator's encoder, so a mistake shared by encoder and decoder cannot hide.
+"""
+
+import base64
+import json
+
+
+def lorawan(eui, port, hexed, event_id, when, gateway="gw-riyadh-01"):
+    return f"application/iot/device/{eui}/event/up", json.dumps({
+        "deduplicationId": event_id, "time": when.isoformat(), "deviceInfo": {"devEui": eui}, "fCnt": 7,
+        "fPort": port, "data": base64.b64encode(bytes.fromhex(hexed)).decode(),
+        "rxInfo": [{"gatewayId": "far", "rssi": -118, "snr": -3}, {"gatewayId": gateway, "rssi": -91, "snr": 6.5}],
+    }).encode()
+
+
+def edge(protocol, device, event_id, when, edge_id="iot-gw-riyadh-01", **body):
+    return f"edge/{edge_id}/{protocol}/{device}", json.dumps(
+        {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "rs485-1", **body}).encode()
+
+
+def direct(device, event_id, when, **body):
+    return f"devices/{device}/telemetry", json.dumps(
+        {"event_id": event_id, "observed_at": when.isoformat(), **body}).encode()
+
+
+TANK = "a84041000181c001"
+
+
+def tank(percent, event_id, when, eui=TANK):
+    """Sensor is 3.2 m above the floor, full level is 3.0 m."""
+    mm = round((3.2 - percent / 100 * 3.0) * 1000)
+    return lorawan(eui, 2, f"{mm:04x}57", event_id, when)
+
+
+LINK = {"signal_rssi_dbm": -91, "signal_snr_db": 6.5}
+
+# device -> (family, build(event_id, when), expected {(metric, channel): value})
+SAMPLES = {
+    "meter-main-01": ("energy", lambda i, t: edge(
+        # 230.1 V, 26.001 A, -1.5 kW, PF -0.94, 60.01 Hz, 70000.25 kWh
+        "modbus", "meter-main-01", i, t, function=4, start=0,
+        registers=[2301, 0, 26001, 0xFFFF, 0xFA24, 0xFC54, 6001, 0x006A, 0xCFD9]),
+        {"voltage_v": 230.1, "current_a": 26.001, "active_power_kw": -1.5, "power_factor": -0.94,
+         "frequency_hz": 60.01, "energy_import_kwh": 70000.25}),
+    TANK: ("water", lambda i, t: lorawan(TANK, 2, "06a457", i, t),  # 1700 mm, 87 %
+           {"distance_m": 1.7, "battery_pct": 87, "level_m": 1.5, "level_pct": 50, "volume_m3": 30, **LINK}),
+    "a84041000181c002": ("thermostat", lambda i, t: lorawan("a84041000181c002", 3, "ffce00e601", i, t),
+                         {"temperature_c": -5, "setpoint_c": 23, "hvac_mode": 1, **LINK}),
+    "a84041000181c003": ("air_quality", lambda i, t: lorawan(
+        "a84041000181c003", 4, "02d0" "00f6" "01e2" "0032" "007b" "00c8" "0096" "01f4", i, t),
+        {"co2_ppm": 720, "temperature_c": 24.6, "humidity_pct": 48.2, "pm1_ug_m3": 5, "pm2_5_ug_m3": 12.3,
+         "pm10_ug_m3": 20, "tvoc_ppb": 150, "light_lux": 500, **LINK}),
+    "mai-ahu-01": ("hvac", lambda i, t: edge("bacnet", "mai-ahu-01", i, t, points=[
+        {"ref": "analog-input,1", "value": 14.2}, {"ref": "analog-input,2", "value": 24},
+        {"ref": "analog-input,3", "value": 248.5}, {"ref": "analog-output,1", "value": 55},
+        {"ref": "binary-input,1", "value": True}, {"ref": "analog-input,99", "value": 1}]),
+        {"supply_air_temperature_c": 14.2, "return_air_temperature_c": 24, "duct_static_pressure_pa": 248.5,
+         "valve_position_pct": 55, "fan_running": 1}),
+    "conv-riyadh-01": ("converter", lambda i, t: direct(
+        "conv-riyadh-01", i, t, health={"queue": 2, "errors": 9, "last_poll_s": 3.5},
+        points=[{"ref": "chiller-1/analog-input,7", "value": 6.7}]),
+        {"bridge_queue_depth": 2, "bridge_errors_total": 9, "bridge_last_poll_age_s": 3.5,
+         "chilled_water_supply_temperature_c": 6.7}),
+    "gw-riyadh-01": ("gateway", lambda i, t: direct(
+        "gw-riyadh-01", i, t, uptime_s=7200, rx_packets=1500, tx_packets=40, backhaul_latency_ms=38),
+        {"gateway_uptime_h": 2, "gateway_rx_packets": 1500, "gateway_tx_packets": 40,
+         "gateway_backhaul_latency_ms": 38}),
+    "a84041000181c004": ("streetlight", lambda i, t: lorawan(
+        "a84041000181c004", 6, "01" "50" "03c4" "00" "00" "00" "0000" "01", i, t),
+        {("lamp_on", "1"): 1, ("dimming_pct", "1"): 80, ("lamp_power_w", "1"): 96.4, ("lamp_fault", "1"): 0,
+         ("lamp_on", "2"): 0, ("dimming_pct", "2"): 0, ("lamp_power_w", "2"): 0, ("lamp_fault", "2"): 1, **LINK}),
+    "a84041000181c005": ("waste", lambda i, t: lorawan("a84041000181c005", 5, "0352" "fb" "47", i, t),
+                         # 850 mm between 1.5 m empty and 0.2 m full is half full
+                         {"distance_m": 0.85, "temperature_c": -5, "battery_pct": 71, "fill_pct": 50, **LINK}),
+}

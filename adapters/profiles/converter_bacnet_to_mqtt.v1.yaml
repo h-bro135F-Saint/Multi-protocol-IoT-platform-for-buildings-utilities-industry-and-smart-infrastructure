@@ -1,0 +1,14 @@
+# SIMULATED PROFILE. The byte/register/point layout below was invented for the simulator.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: converter_bacnet_to_mqtt
+version: 1
+protocol: mqtt
+decoder: json
+headline: [chilled_water_supply_temperature_c, bridge_queue_depth]
+fields:
+  - {path: health.queue,         metric: bridge_queue_depth}
+  - {path: health.errors,        metric: bridge_errors_total}
+  - {path: health.last_poll_s,   metric: bridge_last_poll_age_s}
+# Points read from equipment behind the converter.
+points:
+  - {ref: "chiller-1/analog-input,7", metric: chilled_water_supply_temperature_c}

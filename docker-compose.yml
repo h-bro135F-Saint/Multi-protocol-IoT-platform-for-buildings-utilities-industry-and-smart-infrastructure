@@ -1,0 +1,118 @@
+name: iot-platform
+
+x-backend: &backend
+  build: .
+  image: iot-platform-backend
+  restart: unless-stopped
+
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql://iot:${POSTGRES_PASSWORD:?copy .env.example to .env}@db:5432/iot
+  JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env}
+  DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+
+services:
+  db:
+    image: timescale/timescaledb:2.32.3-pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: iot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: iot
+      TIMESCALEDB_TELEMETRY: "off"
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "iot", "-d", "iot", "-h", "127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  mqtt:
+    image: eclipse-mosquitto:2.1.4-alpine
+    restart: unless-stopped
+    environment:
+      PLATFORM: ${MQTT_PLATFORM_PASSWORD:?copy .env.example to .env}
+      SIMULATOR: ${MQTT_SIMULATOR_PASSWORD:?copy .env.example to .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        f=/mosquitto/data/passwords
+        rm -f $$f
+        mosquitto_passwd -b -c $$f platform "$$PLATFORM"
+        mosquitto_passwd -b $$f simulator "$$SIMULATOR"
+        chown -R mosquitto:mosquitto /mosquitto/data
+        chmod 600 $$f
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    ports: ["127.0.0.1:1883:1883"]
+    volumes:
+      - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infrastructure/mosquitto/acl:/mosquitto/config/acl:ro
+      - mqtt:/mosquitto/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "1883"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  setup:
+    <<: *backend
+    restart: "no"
+    command: sh -c "alembic -c backend/alembic.ini upgrade head && python -m app.seed"
+    environment: *backend-env
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    <<: *backend
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment: *backend-env
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      setup: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: python -m app.worker
+    environment:
+      <<: *backend-env
+      MQTT_HOST: mqtt
+      MQTT_USERNAME: platform
+      MQTT_PASSWORD: ${MQTT_PLATFORM_PASSWORD}
+    depends_on:
+      setup: {condition: service_completed_successfully}
+      mqtt: {condition: service_healthy}
+    # Healthy means subscribed. The broker only keeps messages for the worker once it has subscribed once.
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker_health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  simulator:
+    <<: *backend
+    command: python -m simulator.run
+    environment:
+      MQTT_HOST: mqtt
+      MQTT_USERNAME: simulator
+      MQTT_PASSWORD: ${MQTT_SIMULATOR_PASSWORD}
+      SIM_STATE_DIR: /state
+    volumes: ["simulator:/state"]
+    depends_on:
+      worker: {condition: service_healthy}
+
+  web:
+    build:
+      context: web
+      args: {API_URL: "http://api:8000"}
+    restart: unless-stopped
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes: {db: {}, mqtt: {}, simulator: {}}

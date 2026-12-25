@@ -1,0 +1,99 @@
+import json
+
+import pytest
+from app.catalogue import FAMILIES
+
+from adapters.common.envelope import DecodeError
+from adapters.registry import DeviceContext, capabilities, decode, metric_dictionary, profiles
+from connectors.parse import parse
+from simulator.encode import as_bytes, message
+from simulator.fleet import EDGE, FLEET, GATEWAY
+from simulator.physics import measure
+from tests.samples import SAMPLES, TANK, edge, lorawan
+
+BY_ID = {d["external_id"]: d for d in FLEET}
+
+
+def run(external_id, topic_payload, install=None):
+    d = BY_ID[external_id]
+    profile = profiles()[(d["model_key"], 1)]
+    ctx = DeviceContext(d["install"] if install is None else install, profile.get("points", []))
+    return profile, decode(profile, parse(*topic_payload), ctx)
+
+
+@pytest.mark.parametrize("device", SAMPLES)
+def test_hand_worked_sample(device, at):
+    _, build, expected = SAMPLES[device]
+    _, metrics = run(device, build("e1", at(0)))
+    want = {k if isinstance(k, tuple) else (k, ""): v for k, v in expected.items()}
+    assert {(m.name, m.channel): m.value for m in metrics} == pytest.approx(want)
+    assert all(m.quality == "good" for m in metrics)
+
+
+@pytest.mark.parametrize("device", BY_ID)
+def test_simulated_device_keeps_the_contract(device, at):
+    """Everything a device sends is a known metric, with the dictionary's unit, that its profile declares."""
+    d = BY_ID[device]
+    when = at(0)
+    topic, body = message(d, measure(d["model_key"], d["install"], when.timestamp(), 100), when, EDGE, GATEWAY)
+    profile, metrics = run(device, (topic, as_bytes(body)))
+    assert {m.name for m in metrics} == capabilities(profile)
+    assert all(m.unit == metric_dictionary()[m.name]["unit"] and m.quality == "good" for m in metrics)
+
+
+def test_catalogue_is_complete():
+    assert [len(models) for *_, models in FAMILIES] == [5, 4, 2, 4, 11, 3, 3, 2, 4]
+    keys = [m[0] for *_, models in FAMILIES for m in models]
+    assert len(set(keys)) == 38
+    assert {model for model, _ in profiles()} <= set(keys)
+
+
+def test_every_metric_has_both_languages():
+    for name, spec in metric_dictionary().items():
+        assert spec["en"] and spec["ar"], name
+        assert spec["kind"] != "state" or all(s["en"] and s["ar"] for s in spec["states"].values()), name
+
+
+def test_missing_reading_is_left_out_not_zero(at):
+    _, metrics = run(TANK, lorawan(TANK, 2, "ffff57", "e", at(0)))
+    assert {m.name for m in metrics} == {"battery_pct", "signal_rssi_dbm", "signal_snr_db"}
+
+
+def test_tank_without_geometry_gives_no_percentage(at):
+    _, metrics = run(TANK, SAMPLES[TANK][1]("e", at(0)), install={})
+    names = {m.name for m in metrics}
+    assert "distance_m" in names and not names & {"level_pct", "level_m", "volume_m3"}
+
+
+def test_impossible_value_is_flagged(at):
+    _, metrics = run(TANK, lorawan(TANK, 2, "06a4c8", "e", at(0)))  # battery 200 %
+    assert {m.name: m.quality for m in metrics}["battery_pct"] == "out_of_range"
+
+
+def test_faulty_point_has_no_value(at):
+    _, metrics = run("mai-ahu-01", edge("bacnet", "mai-ahu-01", "e", at(0), points=[
+        {"ref": "analog-input,1", "value": 0, "fault": True}]))
+    assert (metrics[0].value, metrics[0].quality) == (None, "sensor_fault")
+
+
+@pytest.mark.parametrize("build", [
+    lambda t: lorawan(TANK, 2, "06a4", "e", t),             # too short
+    lambda t: lorawan(TANK, 2, "06a45700", "e", t),         # too long
+    lambda t: lorawan(TANK, 9, "06a457", "e", t),           # wrong port
+    lambda t: (f"application/iot/device/{TANK}/event/up", b'{"deduplicationId": "x"'),
+    lambda t: (f"application/iot/device/{TANK}/event/up", b"[]"),
+    lambda t: (f"application/iot/device/{TANK}/event/up", b"\xff\x00"),
+    lambda t: ("application/iot/device/other/event/up", lorawan(TANK, 2, "06a457", "e", t)[1]),
+    lambda t: ("somewhere/else", b"{}"),
+    lambda t: (f"devices/{TANK}/telemetry", json.dumps({"event_id": "e", "observed_at": t.isoformat()}).encode()),
+    lambda t: (f"devices/{TANK}/telemetry", b'{"event_id": "e", "observed_at": "2026-01-01T00:00:00"}'),
+])
+def test_bad_tank_message_is_refused(build, at):
+    with pytest.raises(DecodeError):
+        run(TANK, build(at(0)))
+
+
+@pytest.mark.parametrize("registers", [[1] * 8, [1] * 10, [70000] + [1] * 8, ["1"] * 9, None])
+def test_bad_registers_are_refused(registers, at):
+    with pytest.raises(DecodeError):
+        run("meter-main-01", edge("modbus", "meter-main-01", "e", at(0), function=4, start=0, registers=registers))

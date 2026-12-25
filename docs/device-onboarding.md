@@ -1,0 +1,34 @@
+# Adding a device
+
+## A new unit of a model that already has a profile
+
+Open Devices and choose Add device, as an admin or manager. (`POST /api/v1/devices` does the same.) It appears on
+the dashboard at once. Modbus and BACnet devices need their gateway registered first. Tanks and bins need their
+measurements, or no percentage is shown:
+
+- Tank: `sensor_height_m` (sensor above the floor), `full_level_m`, and optionally `capacity_m3`
+- Bin: `empty_distance_m`, `full_distance_m`
+
+A device can be deleted only until it sends its first message. After that its history is kept.
+
+## A new model
+
+1. Get the datasheet for the exact model and firmware.
+2. Add `adapters/profiles/<model>.v1.yaml`. Copy the closest existing one. The four decoders are `bytes` (LoRaWAN),
+   `registers` (Modbus), `points` (BACnet) and `json` (MQTT).
+3. If it measures something new, add it to `adapters/common/metrics.yaml` with English and Arabic names.
+4. Add real sample messages from the manufacturer to `tests/samples.py`, with the values worked out by hand.
+5. Run `uv run pytest`, then `docker compose up -d --build`.
+
+Register values are read high word first. A model that uses another word order needs that option added to
+`adapters/registry.py`.
+
+## A changed register map or payload
+
+Add a `v2` file with `version: 2`. Never edit a version that has been used: the setup step refuses to start if you
+do, because old readings would silently change meaning. Devices stay on the version they were registered with.
+
+## Before calling a model certified
+
+Follow the definition of done in section 13 of the master plan. The status is set to `certified` by hand in
+`device_models`, and only after a comparison with the real device's own display.

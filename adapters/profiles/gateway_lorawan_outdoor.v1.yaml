@@ -1,0 +1,12 @@
+# SIMULATED PROFILE. The byte/register/point layout below was invented for the simulator.
+# Replace it with the manufacturer's datasheet (as a new version) before connecting a real device.
+model: gateway_lorawan_outdoor
+version: 1
+protocol: mqtt
+decoder: json
+headline: [gateway_backhaul_latency_ms, gateway_rx_packets]
+fields:
+  - {path: uptime_s,            scale: 0.000277777778, metric: gateway_uptime_h}
+  - {path: rx_packets,          metric: gateway_rx_packets}
+  - {path: tx_packets,          metric: gateway_tx_packets}
+  - {path: backhaul_latency_ms, metric: gateway_backhaul_latency_ms}

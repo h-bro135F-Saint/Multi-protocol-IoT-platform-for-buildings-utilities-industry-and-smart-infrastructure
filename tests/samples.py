@@ -15,11 +15,6 @@ def lorawan(eui, port, hexed, event_id, when, gateway="0016c001ff10a001"):
     }).encode()
 
 
-def edge(protocol, device, event_id, when, edge_id="iot-gw-riyadh-01", **body):
-    return f"edge/{edge_id}/{protocol}/{device}", json.dumps(
-        {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "rs485-1", **body}).encode()
-
-
 ACCESS = "00000000-0000-4000-8000-0000000000aa"  # the demo gateway's collector, set in conftest
 
 
@@ -28,6 +23,11 @@ def collected(device, event_id, when, *blocks, access=ACCESS):
     return f"collector/{access}/data/{device}", json.dumps(
         {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "Panel",
          "blocks": [dict(zip(("function", "start", "registers"), b, strict=True)) for b in blocks]}).encode()
+
+
+def pointed(device, event_id, when, *points, access=ACCESS):
+    return f"collector/{access}/data/{device}", json.dumps(
+        {"event_id": event_id, "observed_at": when.isoformat(), "endpoint": "HVAC", "points": list(points)}).encode()
 
 
 def direct(device, event_id, when, **body):
@@ -73,10 +73,10 @@ SAMPLES = {
         "a84041000181c003", 4, "02d0" "00f6" "01e2" "0032" "007b" "00c8" "0096" "01f4", i, t),
         {"co2_ppm": 720, "temperature_c": 24.6, "humidity_pct": 48.2, "pm1_ug_m3": 5, "pm2_5_ug_m3": 12.3,
          "pm10_ug_m3": 20, "tvoc_ppb": 150, "light_lux": 500, **LINK}),
-    "mai-ahu-01": ("hvac", lambda i, t: edge("bacnet", "mai-ahu-01", i, t, points=[
+    "mai-ahu-01": ("hvac", lambda i, t: pointed("mai-ahu-01", i, t,
         {"ref": "analog-input,1", "value": 14.2}, {"ref": "analog-input,2", "value": 24},
         {"ref": "analog-input,3", "value": 248.5}, {"ref": "analog-output,1", "value": 55},
-        {"ref": "binary-input,1", "value": True}, {"ref": "analog-input,99", "value": 1}]),
+        {"ref": "binary-input,1", "value": True}, {"ref": "analog-input,99", "value": 1}),
         {"supply_air_temperature_c": 14.2, "return_air_temperature_c": 24, "duct_static_pressure_pa": 248.5,
          "valve_position_pct": 55, "fan_running": 1}),
     "conv-riyadh-01": ("converter", lambda i, t: direct(

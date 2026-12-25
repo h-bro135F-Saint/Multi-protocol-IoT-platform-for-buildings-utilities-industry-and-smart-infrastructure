@@ -98,14 +98,17 @@ def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = 
     if not device:
         return quarantine(conn, topic, payload, "device is not registered")
     if native.gateway_id and native.gateway_id != device["gateway_external_id"]:
-        return quarantine(conn, topic, payload, "device is not linked to this edge collector")
+        return quarantine(conn, topic, payload, "device is not linked to this site collector")
 
     metrics, error = [], None
+    points = conn.execute(collectors.POINTS_SQL, [device["id"]]).fetchall()
+    # A controller's point can belong to another asset than the controller itself.
+    homes = {(p["metric"], p["channel"]): p["asset_id"] for p in points if p["asset_id"]}
     if native.observed_at > now + timedelta(seconds=settings().max_clock_ahead_s):
         error = "device time is in the future"
     else:
         try:
-            metrics = _decode(conn, device, native)
+            metrics = _decode(device, native, points)
         except DecodeError as exc:
             error = str(exc)
 
@@ -121,28 +124,26 @@ def ingest(conn: Connection, topic: str, payload: bytes, now: datetime | None = 
         asset_id=str(device["asset_id"]) if device["asset_id"] else None, device_id=str(device["id"]),
         device_model=device["model_key"], protocol=native.protocol, observed_at=native.observed_at,
         received_at=now, metrics=metrics, source=native.source, adapter_version=_version(device))
-    store(conn, envelope, raw["id"])
+    store(conn, envelope, raw["id"], homes)
     if envelope.observed_at >= now - timedelta(seconds=settings().live_window_s):
-        evaluate_readings(conn, device, envelope.metrics, envelope.observed_at)
+        evaluate_readings(conn, device, envelope.metrics, envelope.observed_at, homes)
         note_report(conn, device["id"], envelope.metrics, envelope.observed_at)
     notify(conn, device["tenant_id"], "telemetry")
     return "accepted"
 
 
-def _decode(conn: Connection, device: dict, native: NativeMessage):
-    points = conn.execute("SELECT ref, metric, channel, scale FROM device_points WHERE device_id = %s",
-                          [device["id"]]).fetchall()
+def _decode(device: dict, native: NativeMessage, points: list[dict]):
     profile = profiles()[(device["model_key"], device["profile_version"])]
     return decode(profile, native, DeviceContext(install=device["install"], points=points))
 
 
-def store(conn: Connection, e: TelemetryEnvelope, raw_event_id: int) -> None:
+def store(conn: Connection, e: TelemetryEnvelope, raw_event_id: int, homes: dict) -> None:
     with conn.cursor() as cur:
         cur.executemany(
             """INSERT INTO telemetry_readings (observed_at, received_at, tenant_id, site_id, asset_id, device_id,
                  metric, channel, value, unit, quality, raw_event_id)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-            [[e.observed_at, e.received_at, e.tenant_id, e.site_id, e.asset_id, e.device_id, m.name, m.channel,
+            [[e.observed_at, e.received_at, e.tenant_id, e.site_id, homes.get((m.name, m.channel), e.asset_id), e.device_id, m.name, m.channel,
               m.value, m.unit, m.quality, raw_event_id] for m in e.metrics])
         # A late message goes into history but never replaces a newer current value.
         cur.executemany(

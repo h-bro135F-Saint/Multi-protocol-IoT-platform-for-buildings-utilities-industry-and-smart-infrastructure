@@ -12,10 +12,10 @@ from app.auth import hasher
 from app.catalogue import FAMILIES
 from app.collectors import ConnectionIn, insert_connection, open_access
 from app.config import settings
-from app.devices import insert_device
+from app.devices import insert_device, insert_points
 from app.ingest import ingest
 from simulator.encode import as_bytes, message, profile_of
-from simulator.fleet import CONNECTIONS, EDGE, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET
+from simulator.fleet import CONNECTIONS, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET
 from simulator.physics import measure
 
 ASSETS = {
@@ -73,9 +73,10 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
         definition = profile_of(d["model_key"])
         row = insert_device(db, tid, {**d, "site_id": sid, "asset_id": assets[d["asset"]], "expected_interval_s": 10,
                                       "gateway_device_id": devices.get(d["via"]),
-                                      "modbus": d.get("modbus") and {"connection_id": lines[d["modbus"][0]],
-                                                                     "unit_id": d["modbus"][1]}},
+                                      "wire": d.get("wire") and {"connection_id": lines[d["wire"][0]],
+                                                                 "address": d["wire"][1]}},
                             {"version": definition["version"], "definition": definition})
+        insert_points(db, tid, row["id"], d.get("points", []))
         devices[d["external_id"]] = row["id"]
         if definition.get("collector"):
             open_access(db, tid, row["id"])
@@ -106,7 +107,7 @@ def history(db, fleet, gateway: str) -> None:
     for when in range(now - settings().demo_history_hours * 3600, now + 1, 300):
         for d in fleet:
             topic, body = message(d, measure(d["model_key"], d["install"], when, None),
-                                  datetime.fromtimestamp(when, UTC), EDGE, gateway, str(access))
+                                  datetime.fromtimestamp(when, UTC), gateway, str(access))
             ingest(db, topic, as_bytes(body))
 
 

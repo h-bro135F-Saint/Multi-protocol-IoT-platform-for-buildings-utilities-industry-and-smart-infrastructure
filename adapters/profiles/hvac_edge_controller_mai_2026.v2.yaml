@@ -1,0 +1,8 @@
+# SIMULATED PROFILE. Which objects this controller has is decided by the engineer who programs it, so there is no
+# default list. The points are found and mapped for each controller in the platform.
+model: hvac_edge_controller_mai_2026
+version: 2
+protocol: bacnet
+decoder: points
+headline: [supply_air_temperature_c, temperature_c, valve_position_pct]
+points: []

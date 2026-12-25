@@ -99,17 +99,6 @@ def test_impossible_measurements_are_refused(ctx, model, install):
         expected_interval_s=60, **NAMES)
 
 
-def test_wired_device_needs_a_real_gateway(ctx):
-    controller = {**NAMES, "site_id": ctx.site, "model_key": "hvac_edge_controller_mai_2026",
-                  "external_id": f"m-{uuid.uuid4()}", "expected_interval_s": 60}
-    ctx("POST", "devices", 422, **controller)
-    not_gateway = next(d for d in ctx("GET", "devices") if d["family_key"] != "gateway")["id"]
-    ctx("POST", "devices", 422, **controller, gateway_device_id=not_gateway)
-    made = ctx("POST", "devices", 201, **controller, gateway_device_id=ctx.gateway)["id"]
-    ctx("PATCH", f"devices/{made}", 422, gateway_device_id=None)
-    ctx("PATCH", f"devices/{ctx.gateway}", 422, gateway_device_id=ctx.gateway)
-
-
 def test_other_tenant_and_lower_roles_cannot_manage(ctx, login, low_tank):
     paths = [("DELETE", f"devices/{low_tank['device']}", {}), ("DELETE", f"assets/{low_tank['asset']}", {}),
              ("PUT", f"rules/{low_tank['rule_id']}", low_tank["rule"])]

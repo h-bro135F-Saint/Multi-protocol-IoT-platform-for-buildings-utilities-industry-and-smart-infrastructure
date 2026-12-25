@@ -3,8 +3,8 @@
 ## A new unit of a model that already has a profile
 
 Open Devices and choose Add device, as an admin or manager. (`POST /api/v1/devices` does the same.) It appears on
-the dashboard at once. Modbus devices need a
-connection on a gateway first; see [site collector](edge-collector.md). BACnet devices need their gateway registered. LoRaWAN
+the dashboard at once. Modbus and BACnet devices need a
+connection on a gateway first, and a BACnet controller needs its points mapped; see [site collector](edge-collector.md). LoRaWAN
 sensors need the AppKey printed on the device or its box; see [LoRaWAN](lorawan.md). Tanks and bins need their
 measurements, or no percentage is shown:
 
@@ -17,7 +17,7 @@ A device can be deleted only until it sends its first message. After that its hi
 
 1. Get the datasheet for the exact model and firmware.
 2. Add `adapters/profiles/<model>.v1.yaml`. Copy the closest existing one. The four decoders are `bytes` (LoRaWAN),
-   `registers` (Modbus), `points` (BACnet) and `json` (MQTT).
+   `registers` (Modbus), `points` (BACnet, with an empty list when each controller is programmed differently) and `json` (MQTT).
 3. If it measures something new, add it to `adapters/common/metrics.yaml` with English and Arabic names.
 4. Add real sample messages from the manufacturer to `tests/samples.py`, with the values worked out by hand.
 5. If it can be controlled over LoRaWAN, list each command with its range, as `thermostat_touchscreen.v2.yaml` does.

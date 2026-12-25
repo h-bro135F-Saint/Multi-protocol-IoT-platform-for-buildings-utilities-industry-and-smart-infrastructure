@@ -1,7 +1,6 @@
 # The simulator stands in for gateways and devices. On the LoRaWAN side it acts only as gateways: what the platform
 # reads about a LoRaWAN device comes from ChirpStack.
 user simulator
-topic write edge/#
 topic write devices/#
 topic write eu868/gateway/+/event/#
 topic write eu868/gateway/+/state/#
@@ -16,7 +15,6 @@ topic read application/+/device/+/command/#
 
 user platform
 topic read application/#
-topic read edge/#
 topic read collector/+/data/+
 topic read collector/+/status
 topic read collector/+/check

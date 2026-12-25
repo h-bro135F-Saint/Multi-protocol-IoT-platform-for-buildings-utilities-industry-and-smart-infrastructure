@@ -1,11 +1,12 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Duration, Field, Names, readDuration, text, useSubmit } from "@/components/form";
 import { JoinFields } from "@/components/link";
 import { Pending } from "@/components/ui";
 import { call, useApi } from "@/lib/api";
+import { isNetwork } from "@/lib/bacnet";
 import { useI18n } from "@/lib/i18n";
 import type { Asset, Connection, Device, Family, Model, Site } from "@/lib/types";
 
@@ -16,7 +17,7 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
   const assets = useApi<Asset[]>("assets");
   const devices = useApi<Device[]>("devices");
   const models = useApi<Model[]>("device-models");
-  const connections = useApi<Connection[]>("modbus-connections");
+  const connections = useApi<Connection[]>("connections");
   const families = useApi<Family[]>("device-families");
   const [modelKey, setModelKey] = useState(device?.model_key ?? "");
   const [chosenSite, setSite] = useState(device?.site_id ?? "");
@@ -24,14 +25,22 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
   const model = models.data?.find((m) => m.key === modelKey);
   const fields = model ? [...model.install_fields.required, ...model.install_fields.optional] : [];
 
-  const modbus = model?.protocol === "modbus";
+  // "Add" beside a controller that a search found brings its place along.
+  const from = useSearchParams();
+  const instance = device ? null : from.get("instance");
+  const bacnet = model?.protocol === "bacnet";
+  const wired = bacnet || model?.protocol === "modbus";
+  const searched = models.data?.filter((m) => m.protocol === "bacnet" && m.profile_version);
+  useEffect(() => {
+    if (instance && searched?.length === 1) setModelKey((now) => now || searched[0].key);
+  }, [instance, searched]);
 
   const { busy, done, run, onSubmit, problem } = useSubmit(async (form) => {
     const install = Object.fromEntries(fields.filter((f) => text(form, f)).map((f) => [f, Number(form.get(f))]));
     const shared = {
       name_en: text(form, "name_en"), name_ar: text(form, "name_ar"), asset_id: text(form, "asset_id") || null,
       expected_interval_s: readDuration(form, "interval"), install,
-      ...(modbus ? { modbus: { connection_id: text(form, "connection"), unit_id: Number(form.get("unit")) } } : { gateway_device_id: text(form, "gateway") || null }),
+      ...(wired ? { wire: { connection_id: text(form, "connection"), address: Number(form.get("unit")) } } : { gateway_device_id: text(form, "gateway") || null }),
     };
     if (device) {
       await call(`devices/${device.id}`, shared, "PATCH");
@@ -45,7 +54,6 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
 
   if (!sites.data || !assets.data || !devices.data || !models.data || !families.data || !connections.data)
     return <Pending error={sites.error ?? assets.error ?? devices.error ?? models.error ?? families.error ?? connections.error} />;
-  const wired = model?.protocol === "bacnet";
   const gateways = devices.data.filter((g) => g.family_key === "gateway" && g.id !== device?.id);
 
   return (
@@ -62,7 +70,7 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
               ))}
             </select>
           </Field>
-          <Field label={t.identifier} hint={t.identifierHint}><input name="external_id" required maxLength={64} pattern="[A-Za-z0-9._:\-]+" dir="ltr" /></Field>
+          <Field label={t.identifier} hint={t.identifierHint}><input name="external_id" required maxLength={64} pattern="[A-Za-z0-9._:\-]+" dir="ltr" defaultValue={instance ? `bacnet-${instance}` : undefined} /></Field>
         </>
       )}
       <Names en={device?.name_en} ar={device?.name_ar} />
@@ -76,23 +84,25 @@ export function DeviceForm({ device, onSaved }: { device?: Device; onSaved?: () 
           {assets.data.filter((a) => a.site_id === siteId).map((a) => <option key={a.id} value={a.id}>{pick(a, "name")}</option>)}
         </select>
       </Field>
-      {modbus ? (
+      {wired ? (
         <>
-          <Field label={t.modbusConnection} hint={connections.data.length ? undefined : t.noConnections}>
-            <select name="connection" required defaultValue={device?.modbus?.connection_id ?? ""}>
+          <Field label={t.siteConnection} hint={connections.data.length ? undefined : t.noConnections}>
+            <select name="connection" key={modelKey} required defaultValue={device?.wire?.connection_id ?? from.get("connection") ?? ""}>
               <option value="">{t.chooseConnection}</option>
               {gateways.map((g) => (
                 <optgroup key={g.id} label={pick(g, "name")}>
-                  {connections.data!.filter((c) => c.gateway_device_id === g.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  {connections.data!.filter((c) => c.gateway_device_id === g.id && isNetwork(c) === bacnet).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </optgroup>
               ))}
             </select>
           </Field>
-          <Field label={t.unit} hint={t.unitHint}><input name="unit" type="number" required min={1} max={255} defaultValue={device?.modbus?.unit_id} dir="ltr" /></Field>
+          <Field label={bacnet ? t.deviceNumber : t.unit} hint={bacnet ? t.deviceNumberHint : t.unitHint}>
+            <input name="unit" type="number" required min={bacnet ? 0 : 1} max={bacnet ? 4194302 : 255} defaultValue={device?.wire?.address ?? instance ?? undefined} dir="ltr" />
+          </Field>
         </>
       ) : <Field label={t.through}>
-        <select name="gateway" required={wired} defaultValue={device?.gateway_device_id ?? ""}>
-          <option value="">{wired ? t.server["Choose a gateway"] : t.direct}</option>
+        <select name="gateway" defaultValue={device?.gateway_device_id ?? ""}>
+          <option value="">{t.direct}</option>
           {gateways.map((g) => <option key={g.id} value={g.id}>{pick(g, "name")}</option>)}
         </select>
       </Field>}

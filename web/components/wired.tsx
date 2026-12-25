@@ -4,28 +4,33 @@ import { Field, text, useSubmit } from "@/components/form";
 import { Pending, Status } from "@/components/ui";
 import { call, useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import type { Check, Device, MetricSpec, Modbus } from "@/lib/types";
+import type { Check, Device, MetricSpec, Wire } from "@/lib/types";
 
 /** Where the chain from meter to platform is broken, if it is: collector, then the meter itself. */
-export function ModbusPanel({ device: d, link: m, gateway }: { device: Device; link: Modbus; gateway?: Device }) {
+export function WirePanel({ device: d, link: m, gateway }: { device: Device; link: Wire; gateway?: Device }) {
   const { t, number, time } = useI18n();
-  const failing = m.problem_at && (!m.ok_at || m.problem_at > m.ok_at);
+  const bacnet = m.transport === "bacnet_ip";
+  // Some points are missing, but the controller itself answers.
+  const partly = m.problem_code === "missing_points";
+  const unmapped = d.mappable && !d.points.length;
+  const recent = m.problem_at && (!m.ok_at || m.problem_at >= m.ok_at);
+  const failing = recent && !partly;
   const blocked = gateway && !gateway.online;
   const at = (iso: string | null) => iso && <bdi className="num soft small">{time(iso, d.timezone)}</bdi>;
   return (
     <section className="panel stack">
-      <h2>{t.modbusLink}</h2>
+      <h2>{t.siteLink}</h2>
       <div className="row">
         {gateway && <Status tone={blocked ? "warning" : "good"}>{blocked ? t.collectorSteps.offline : t.collectorSteps.online}</Status>}
-        {!blocked && <Status tone={failing ? "warning" : m.ok_at ? "good" : "off"}>{failing ? t.modbusSteps.silent : m.ok_at ? t.modbusSteps.answers : t.modbusSteps.never}</Status>}
+        {!blocked && <Status tone={failing ? "warning" : m.ok_at ? "good" : "off"}>{failing ? t.readSteps.silent : m.ok_at ? t.readSteps.answers : t.readSteps.never}</Status>}
         {!blocked && at(m.ok_at)}
       </div>
-      {blocked ? <p>{t.gatewayOffHint}</p> : failing && (
-        <p>{t.modbusProblems[m.problem_code!] ?? m.problem_code} {m.problem && <bdi className="soft small">{m.problem}</bdi>} {at(m.problem_at)}</p>
+      {blocked ? <p>{t.gatewayOffHint}</p> : unmapped ? <p>{t.noPoints}</p> : recent && (
+        <p>{(bacnet && t.bacnetProblems[m.problem_code!]) || (t.readProblems[m.problem_code!] ?? m.problem_code)} {m.problem && <bdi className="soft small">{m.problem}</bdi>} {at(m.problem_at)}</p>
       )}
       <dl className="facts">
-        <div><dt>{t.modbusConnection}</dt><dd>{m.connection}</dd></div>
-        <div><dt>{t.unit}</dt><dd>{number(m.unit_id)}</dd></div>
+        <div><dt>{t.siteConnection}</dt><dd>{m.connection}</dd></div>
+        <div><dt>{bacnet ? t.deviceNumber : t.unit}</dt><dd>{m.address}</dd></div>
         <div><dt>{t.responseTime}</dt><dd>{m.response_ms === null ? t.unknown : <bdi>{number(m.response_ms)} ms</bdi>}</dd></div>
         <div><dt>{t.readsFailed}</dt><dd>{t.readsOf(number(m.read_failed), number(m.read_ok + m.read_failed))}</dd></div>
       </dl>
@@ -56,7 +61,7 @@ export function CheckPanel({ device: d, metrics, canTest }: { device: Device; me
         </>
       )}
       {!last && !canTest && <p className="soft">{t.notCompared}</p>}
-      {last?.status === "failed" && <p role="alert"><Status tone="warning">{t.testFailed}</Status> {t.modbusProblems[last.error!] ?? last.error} {last.detail && <bdi className="soft small">{last.detail}</bdi>}</p>}
+      {last?.status === "failed" && <p role="alert"><Status tone="warning">{t.testFailed}</Status> {(d.wire?.transport === "bacnet_ip" && t.bacnetProblems[last.error!]) || (t.readProblems[last.error!] ?? last.error)} {last.detail && <bdi className="soft small">{last.detail}</bdi>}</p>}
       {last?.status === "done" && <Result key={last.id} check={last} device={d} metrics={metrics} canCompare={canTest && !last.compared_at} onSaved={checks.reload} />}
       {earlier.length > 0 && (
         <details><summary>{t.earlierTests}</summary>
@@ -107,8 +112,10 @@ function Result({ check, device: d, metrics, canCompare, onSaved }: {
         ))}</tbody>
       </table></div>
       {check.note && <p>{t.note}: {check.note}</p>}
-      <details><summary>{t.rawRegisters}</summary>
-        {check.blocks?.map((b) => <pre key={`${b.function}-${b.start}`} dir="ltr">{t.registerBlock(b.function, b.start)}{"\n"}{b.registers.join(" ")}</pre>)}
+      <details><summary>{d.wire?.transport === "bacnet_ip" ? t.rawPoints : t.rawRegisters}</summary>
+        {check.blocks?.map((b) => "ref" in b
+          ? <pre key={b.ref} dir="ltr">{b.ref} = {b.value}{b.fault && ` (${t.quality.sensor_fault})`}</pre>
+          : <pre key={`${b.function}-${b.start}`} dir="ltr">{t.registerBlock(b.function, b.start)}{"\n"}{b.registers.join(" ")}</pre>)}
       </details>
       {canCompare && (
         <>

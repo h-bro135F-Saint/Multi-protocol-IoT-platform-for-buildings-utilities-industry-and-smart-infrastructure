@@ -1,7 +1,7 @@
 """Plays the simulated fleet live, including the faults real devices produce.
 
-BACnet and MQTT devices publish to the broker. LoRaWAN devices go through simulated gateways to ChirpStack. Modbus
-meters wait to be asked, by the site collector.
+MQTT devices publish to the broker. LoRaWAN devices go through simulated gateways to ChirpStack. Modbus meters and
+BACnet controllers wait to be asked, by the site collector.
 """
 
 import asyncio
@@ -19,16 +19,18 @@ import paho.mqtt.client as mqtt
 from chirpstack_api import gw
 
 from adapters.registry import metric_dictionary
+from simulator.bacnet import serve_bacnet
 from simulator.encode import as_bytes, gateway_stats, lorawan_payload, message, profile_of, read_command
 from simulator.fleet import (
     CONNECTIONS,
-    EDGE,
     FARM_GATEWAY,
     FLEET,
     GATEWAY,
     JOIN_EUI,
     OTHER_FLEET,
+    SITE_NETWORK,
     SPARE,
+    SPARE_BACNET,
     SPARE_MODBUS,
     app_key,
 )
@@ -41,7 +43,6 @@ INTERVAL = int(os.environ.get("SIM_INTERVAL_S", "10"))
 CYCLE = 720
 # Seconds within each 12-minute cycle.
 WASTE_SILENT = range(420, 620)   # long enough to raise the offline alarm
-EDGE_OFFLINE = range(300, 325)   # short outage: the edge keeps its readings and sends them afterwards
 WASTE = "a84041000181c005"
 CHANNELS = [868_100_000, 868_300_000, 868_500_000]
 
@@ -156,12 +157,15 @@ def modbus_unit(device: dict):
     return look
 
 
-async def serve_modbus() -> None:
-    meters = [d for d in [*FLEET, *SPARE_MODBUS] if "modbus" in d]
+async def serve_site() -> None:
+    meters = [d for d in [*FLEET, *SPARE_MODBUS] if profile_of(d["model_key"])["protocol"] == "modbus"]
     for c in CONNECTIONS:
-        units = {d["modbus"][1]: modbus_unit(d) for d in meters if d["modbus"][0] == c["name"]}
+        if c["transport"] == "bacnet_ip":
+            continue
+        units = {d["wire"][1]: modbus_unit(d) for d in meters if d["wire"][0] == c["name"]}
         await ModbusServer(units, c["transport"] == "rtu_tcp", fault_rate=0.02).start(c["port"])
-    await asyncio.Event().wait()
+    controller = next(d for d in FLEET if profile_of(d["model_key"])["protocol"] == "bacnet")
+    await serve_bacnet(SITE_NETWORK, controller, SPARE_BACNET)
 
 
 def main() -> None:
@@ -190,16 +194,15 @@ def main() -> None:
     nodes, wired = [], []
     for device, home in [*((d, GATEWAY) for d in [*FLEET, *SPARE]), *((d, FARM_GATEWAY) for d in OTHER_FLEET)]:
         profile = profile_of(device["model_key"])
-        if profile["protocol"] == "modbus" or profile.get("collector"):
+        if profile["protocol"] in ("modbus", "bacnet") or profile.get("collector"):
             continue
         if profile["protocol"] != "lorawan":
             wired.append(device)
         elif device["external_id"] not in gateways:
             nodes.append(Node(device, gateways[home]))
 
-    threading.Thread(target=lambda: asyncio.run(serve_modbus()), daemon=True).start()
+    threading.Thread(target=lambda: asyncio.run(serve_site()), daemon=True).start()
     started = time.time()
-    held: list[tuple[str, bytes]] = []
     while not stopping.is_set():
         now = time.time()
         cycle = int(now - started) % CYCLE
@@ -225,23 +228,15 @@ def main() -> None:
                 continue
             values = measure(device["model_key"], device["install"], now, cycle)
             topic, body = message(device, out_of_range(values) if roll < 0.03 else values,
-                                  datetime.fromtimestamp(now, UTC), EDGE, GATEWAY)
+                                  datetime.fromtimestamp(now, UTC), GATEWAY)
             payload = as_bytes(body)
             if roll < 0.03:
                 log.info("fault: %s sends an impossible value", name)
             elif roll < 0.04:
                 log.info("fault: %s sends a damaged message", name)
                 payload = payload[:len(payload) // 2]
-            if topic.startswith(f"edge/{EDGE}/") and cycle in EDGE_OFFLINE:
-                held.append((topic, payload))
-                continue
             for _ in range(2 if 0.04 <= roll < 0.07 else 1):
                 client.publish(topic, payload, qos=1)
-        if held and cycle not in EDGE_OFFLINE:
-            log.info("edge reconnected, sending %s stored messages", len(held))
-            for topic, payload in held:
-                client.publish(topic, payload, qos=1)
-            held.clear()
         stopping.wait(max(0, INTERVAL - (time.time() - now)))
     client.disconnect()
     client.loop_stop()

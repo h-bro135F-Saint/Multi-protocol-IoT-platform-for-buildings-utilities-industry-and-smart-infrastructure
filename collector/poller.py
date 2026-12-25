@@ -7,6 +7,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 
+from collector.bacnet import BacnetBus
 from collector.buffer import Buffer
 from collector.bus import Bus, ReadError
 
@@ -14,6 +15,7 @@ log = logging.getLogger("poller")
 # After this many failures in a row, a device is asked less often so it does not slow down its neighbours.
 GIVE_WAY_AFTER = 3
 GIVE_WAY_S = 30
+SCAN_LIMIT_S = 150
 
 
 class Device:
@@ -34,6 +36,7 @@ class Poller:
         self.buffer = buffer
         self.revision: str | None = None
         self.devices: dict[str, tuple[Device, asyncio.Queue]] = {}
+        self.buses: dict[str, Bus | BacnetBus] = {}
         self.tasks: list[asyncio.Task] = []
 
     async def apply(self, settings: dict) -> None:
@@ -41,7 +44,7 @@ class Poller:
         if settings.get("revision") == self.revision:
             return
         await self.stop()
-        before, self.devices, self.tasks = self.devices, {}, []
+        before, self.devices, self.buses, self.tasks = self.devices, {}, {}, []
         for connection in settings.get("connections", []):
             checks: asyncio.Queue = asyncio.Queue()
             devices = []
@@ -50,7 +53,8 @@ class Poller:
                 device.spec, device.due = spec, time.monotonic()
                 devices.append(device)
                 self.devices[device.id] = (device, checks)
-            self.tasks.append(asyncio.create_task(self._serve(connection, devices, checks)))
+            bus = self.buses[connection["id"]] = (BacnetBus if connection["transport"] == "bacnet_ip" else Bus)(connection)
+            self.tasks.append(asyncio.create_task(self._serve(bus, connection, devices, checks)))
         self.revision = settings.get("revision")
         log.info("settings %s: %s devices on %s connections", self.revision, len(self.devices), len(self.tasks))
 
@@ -59,11 +63,12 @@ class Poller:
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
 
-    async def _serve(self, connection: dict, devices: list[Device], checks: asyncio.Queue) -> None:
-        bus = Bus(connection)
+    async def _serve(self, bus: Bus | BacnetBus, connection: dict, devices: list[Device], checks: asyncio.Queue) -> None:
+        # A BACnet controller has nothing to read until its points are mapped.
+        polled = [d for d in devices if d.spec.get("reads") or d.spec.get("points")]
         try:
             while True:
-                device = min(devices, key=lambda d: d.due, default=None)
+                device = min(polled, key=lambda d: d.due, default=None)
                 wait = max(0.0, device.due - time.monotonic()) if device else None
                 try:
                     asked, answer = await asyncio.wait_for(checks.get(), wait)
@@ -75,10 +80,10 @@ class Poller:
         finally:
             bus.close()
 
-    async def _read(self, bus: Bus, device: Device) -> dict:
+    async def _read(self, bus: Bus | BacnetBus, device: Device) -> dict:
         started = time.monotonic()
         try:
-            blocks = await bus.read(device.spec["unit"], device.spec["reads"])
+            values = await bus.read(device.spec)
         except ReadError as exc:
             device.failed += 1
             device.failures_in_row += 1
@@ -91,11 +96,14 @@ class Poller:
         device.ok += 1
         device.failures_in_row = 0
         device.ok_at, device.response_ms = now(), round((time.monotonic() - started) * 1000)
-        return {"observed_at": device.ok_at, "blocks": blocks}
+        missing = values.pop("missing", None)
+        if missing:
+            device.problem, device.detail, device.problem_at = "missing_points", ", ".join(missing)[:300], now()
+        return {"observed_at": device.ok_at, **values}
 
-    async def _poll(self, bus: Bus, connection: dict, device: Device) -> None:
+    async def _poll(self, bus: Bus | BacnetBus, connection: dict, device: Device) -> None:
         result = await self._read(bus, device)
-        if "blocks" in result:
+        if "error" not in result:
             message = {"event_id": str(uuid.uuid4()), "endpoint": connection["name"], **result}
             await asyncio.to_thread(self.buffer.put, device.id, json.dumps(message), result["observed_at"])
         interval = device.spec["interval_s"]
@@ -115,6 +123,20 @@ class Poller:
             return await asyncio.wait_for(answer, 15)
         except TimeoutError:
             return {"observed_at": now(), "error": "busy"}
+
+    async def scan(self, connection_id: str, instance: int | None) -> dict:
+        """Looks for controllers, or for the points of one. Polling goes on meanwhile."""
+        bus = self.buses.get(connection_id)
+        if not isinstance(bus, BacnetBus):
+            return {"error": "not_configured"}
+        try:
+            if instance is None:
+                return {"result": {"devices": await asyncio.wait_for(bus.find_devices(), SCAN_LIMIT_S)}}
+            return {"result": await asyncio.wait_for(bus.find_points(instance), SCAN_LIMIT_S)}
+        except ReadError as exc:
+            return {"error": exc.code, "detail": exc.detail[:300]}
+        except TimeoutError:
+            return {"error": "too_slow"}
 
     def health(self) -> list[dict]:
         return [device.health() for device, _ in self.devices.values()]

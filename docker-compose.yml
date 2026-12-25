@@ -213,5 +213,6 @@ services:
     depends_on:
       api: {condition: service_healthy}
 
-networks: {site: {}}
+# Fixed, because the demo's BACnet network is set up with this range. Change it here and in simulator/fleet.py.
+networks: {site: {ipam: {config: [{subnet: 172.30.47.0/24}]}}}
 volumes: {db: {}, mqtt: {}, redis: {}, chirpstack-keys: {}, collector-ca: {}, broker-tls: {}, demo-collector: {}, collector-data: {}}

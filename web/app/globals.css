@@ -123,3 +123,10 @@ legend + * { clear: both; }
 .tree > ul { padding: 0; border: 0; }
 .tree li { padding-block: 0.3rem; }
 .tree ul:empty { display: none; }
+
+.points { font-size: 0.9375rem; }
+.points :is(input, select) { width: 100%; }
+.points :is(th, td) { min-width: 6.5rem; }
+.points :is(th, td):is(:nth-child(1), :nth-child(3)) { min-width: 7.5rem; }
+.points :is(th, td):is(:nth-child(2), :nth-child(6)) { min-width: 11rem; }
+.points :is(th, td):last-child { min-width: 0; }

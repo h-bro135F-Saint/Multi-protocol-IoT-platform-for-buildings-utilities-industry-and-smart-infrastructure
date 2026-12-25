@@ -1,9 +1,10 @@
-# Architecture, as built up to phase 4
+# Architecture, as built up to phase 5
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
 
-Modbus:   meter <── collector at the site (keeps readings on disk) ── MQTT over TLS, own certificate ──> mosquitto
+Modbus and BACnet:
+          meter, controller <── collector at the site (keeps readings on disk) ── MQTT over TLS, own certificate ──> mosquitto
 
 other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
                                      │  connectors: protocol -> native message
@@ -13,16 +14,18 @@ other devices ─ MQTT ─> mosquitto ──> worker ──> PostgreSQL + Timesc
 
 The worker is the only writer of telemetry. The API registers LoRaWAN devices with ChirpStack and records commands; the
 worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
-The worker also sends each site collector its settings. Modbus is read only. See [site collector](edge-collector.md).
+The worker also sends each site collector its settings. Modbus and BACnet are read only. See [site collector](edge-collector.md).
 
 ## The path of a message
 
 1. The broker keeps each message until the worker confirms it. The worker confirms only after the database commit.
 2. The connector (`connectors/parse.py`) reads the transport: a ChirpStack event, a Modbus register
    block, BACnet object values, or plain MQTT.
-3. The device is found by its identifier. A message through an edge collector is accepted only for devices linked
+3. The device is found by its identifier. A message through a site collector is accepted only for devices linked
    to that collector.
 4. The profile (`adapters/profiles/*.yaml`) turns it into metrics with units and a quality flag.
+   A BACnet controller has no fixed list: each of its points is mapped in the platform to a metric, a part name, a factor and,
+   if wanted, another asset. Readings and alarm rules follow the point's asset.
 5. The raw message and the readings are stored in one transaction, then the rules run.
 
 ## Behaviour worth knowing
@@ -58,7 +61,7 @@ on the broker port that direct MQTT devices use (phase 6); a separate login for 
   ChirpStack.
 - **ChirpStack keeps its tables in the same PostgreSQL server**, in its own database with its own login. A larger
   installation should separate them.
-- **BACnet arrives over MQTT**, simulated. The collector learns to read BACnet itself in phase 5.
+- **BACnet is polled.** Change notifications (COV) are left out, because a lost one cannot be told from a steady value.
 - **The platform signs its own certificates** for site collectors. They have no revocation list: a replaced collector
   can still connect until its certificate expires, but nothing it sends is accepted.
 
@@ -82,7 +85,7 @@ LoRaWAN, with the whole simulated fleet sending every 10 seconds:
 | Broker restarted | No reading missing. The next command was confirmed |
 | Gateway and all devices, 80 s | Commands with a 60 s limit expired. The devices joined again, and the next command was confirmed |
 
-The site collector, with two simulated meters read every 10 seconds:
+The site collector, with two simulated meters and two simulated BACnet controllers read every 10 seconds:
 
 | Stopped during the run | Result |
 |---|---|

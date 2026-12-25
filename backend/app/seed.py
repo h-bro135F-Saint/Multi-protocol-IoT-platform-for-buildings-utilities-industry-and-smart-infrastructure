@@ -27,6 +27,8 @@ ASSETS = {
     "meeting": ("room", "Meeting room", "غرفة الاجتماعات"), "pole": ("streetlight", "Car park pole 1", "عمود المواقف 1"),
     "bin": ("bin", "Loading bay bin", "حاوية منطقة التحميل"),
 }
+TANK_STEPS = [{"en": "Check the inlet valve", "ar": "افحص صمام الدخول"},
+              {"en": "Compare the level with the tank's own gauge", "ar": "قارن المستوى بمؤشر الخزان نفسه"}]
 USERS = [("admin", "Demo admin"), ("operator", "Demo operator"), ("technician", "Demo technician"),
          ("viewer", "Demo viewer")]
 
@@ -103,6 +105,9 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
         uid = db.execute("INSERT INTO users (email, name, password_hash) VALUES (%s,%s,%s) RETURNING id",
                          [f"{role}@{slug}.example", name, hasher.hash(settings().demo_password)]).fetchone()["id"]
         db.execute("INSERT INTO user_tenant_roles VALUES (%s,%s,%s)", [uid, tid, role])
+        if role == "technician":
+            db.execute("""UPDATE rules SET assignee_id = %s, photo_required = true, escalate_after_s = 300, checklist = %s
+                          WHERE tenant_id = %s AND asset_id = %s""", [uid, Jsonb(TANK_STEPS), tid, assets["tank"]])
     return True
 
 
@@ -123,6 +128,8 @@ def history(db, fleet, gateway: str) -> None:
                 messages = [message(d, values, at, gateway, str(access))]
             for topic, body in messages:
                 ingest(db, topic, as_bytes(body))
+    # Invented history is not a sign of life. Without this, a slow first start raises "not reporting" alarms.
+    db.execute("UPDATE devices SET last_seen_at = NULL")
 
 
 def seed(url: str) -> None:

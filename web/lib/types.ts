@@ -55,17 +55,42 @@ export type Overview = {
 export type Alarm = Named<"rule"> & Named<"device"> & {
   id: string; device_id: string; asset_en: string | null; asset_ar: string | null; severity: "info" | "warning" | "critical";
   status: "active" | "acknowledged" | "cleared"; metric: string | null; trigger_value: number | null; opened_at: string;
-  cleared_at: string | null; timezone: string; work_order_number: number | null; channel: string;
+  cleared_at: string | null; timezone: string; work_order_number: number | null; work_order_id: string | null; channel: string;
+  escalated_at: string | null; snoozed_until: string | null;
+  events: { event: "opened" | "acknowledged" | "cleared" | "escalated" | "snoozed"; at: string; actor: string | null }[];
 };
-export type JobStatus = "open" | "in_progress" | "on_hold" | "closed";
+export type JobStatus = "open" | "accepted" | "in_progress" | "on_hold" | "closed";
+export type Priority = "low" | "medium" | "high";
+export type JobNote = {
+  id: number | string; kind: "note" | "status" | "assignment" | "rejection" | "check" | "uncheck" | "photo" | "signature" | "late";
+  body: string; author: string | null; done_at: string; created_at: string;
+};
 export type WorkOrder = Named<"title"> & {
-  id: string; number: number; status: JobStatus; priority: "low" | "medium" | "high"; assignee: string | null;
-  asset_en: string | null; asset_ar: string | null; device_id: string | null; timezone: string; created_at: string;
-  closed_at: string | null; alarm_open: boolean;
-  notes: { id: number; kind: "note" | "status" | "assignment"; body: string; author: string | null; created_at: string }[];
+  id: string; number: number; status: JobStatus; priority: Priority; assignee: string | null; assignee_id: string | null;
+  asset_id: string | null; asset_en: string | null; asset_ar: string | null; device_id: string | null; device_en: string | null; device_ar: string | null;
+  site_en: string | null; site_ar: string | null; timezone: string; created_at: string; created_by_name: string | null;
+  closed_at: string | null; accepted_at: string | null; arrived_at: string | null; arrival_scanned: boolean; held_since: string | null;
+  respond_by: string | null; resolve_by: string | null; respond_late: boolean; resolve_late: boolean; photo_required: boolean; signed_by: string | null;
+  alarms: { opened_at: string; cleared_at: string | null }[];
+  checks: { id: string; text_en: string; text_ar: string; done: boolean }[];
+  attachments: { id: string; kind: "photo" | "signature"; taken_at: string; blob?: Blob }[];
+  notes: JobNote[];
 };
-export type Rule = Named<"name"> & { id: string; kind: "threshold" | "offline"; severity: Alarm["severity"]; duration_s: number; clear_threshold: number | null; create_work_order: boolean; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean };
-export type Me = Named<"tenant"> & { name: string; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
+export type Condition = { device_id: string; metric: string; comparator: "lt" | "gt"; threshold: number; clear_threshold: number };
+export type Silence = {
+  id: string; reason: string; until: string; created_by_name: string; timezone: string; device_en: string | null; device_ar: string | null;
+  asset_en: string | null; asset_ar: string | null;
+};
+export type NoticeKind = "alarm_opened" | "alarm_escalated" | "alarm_reminder" | "job_assigned" | "job_rejected" | "job_reopened" | "job_respond_late" | "job_resolve_late" | "test";
+export type Notice = Named<"subject"> & {
+  id: string; kind: NoticeKind; severity: Alarm["severity"]; alarm_id: string | null; device_id: string | null; work_order_id: string | null;
+  created_at: string; read_at: string | null; timezone: string | null;
+  deliveries: { channel: "email" | "push"; status: "pending" | "sent" | "failed"; error: string | null }[];
+};
+export type Preferences = { email: boolean; push: boolean; min_severity: Alarm["severity"]; lang: "en" | "ar" | null; email_works?: boolean; push_key?: string | null };
+export type Rule = Named<"name"> & { id: string; kind: "threshold" | "offline"; severity: Alarm["severity"]; duration_s: number; clear_threshold: number | null; create_work_order: boolean; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean;
+  also: Condition[]; active_days: number[] | null; active_from: string | null; active_to: string | null; escalate_after_s: number | null; assignee_id: string | null; checklist: { en: string; ar: string }[]; photo_required: boolean };
+export type Me = Named<"tenant"> & { id: string; name: string; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
 export type RawEvent = { id: number; topic: string; payload: string; received_at: string; status: "accepted" | "rejected"; error: string | null; duplicate_count: number };
 export type History = { bucket_s: number; start: string; end: string; series: { channel: string; points: { at: string; avg: number | null; min: number | null; max: number | null }[] }[] };
 

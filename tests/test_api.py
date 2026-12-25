@@ -1,9 +1,11 @@
+import io
 import uuid
 
 import psycopg
 import pytest
 from app.ingest import ingest
 from app.main import app
+from PIL import Image
 from psycopg.rows import dict_row
 
 from tests.samples import TANK, tank
@@ -75,6 +77,7 @@ def test_other_tenant_sees_and_changes_nothing(client, login, incident):
     site = client.get(f"{V1}/sites", headers=farm).json()[0]["id"]
     demo_site = client.get(f"{V1}/sites", headers=login()).json()[0]["id"]
     demo_tech = client.get(f"{V1}/technicians", headers=login()).json()[0]["id"]
+    own = client.get(f"{V1}/devices", headers=farm).json()[0]["id"]
     names = {"name_en": "x", "name_ar": "x"}
     new_device = {**names, "model_key": "waste_level", "external_id": "a84041000181e001", "expected_interval_s": 60}
     threshold = {**names, "kind": "threshold", "metric": "level_pct", "comparator": "lt", "threshold": 1,
@@ -84,18 +87,28 @@ def test_other_tenant_sees_and_changes_nothing(client, login, incident):
         ("PATCH", f"devices/{d}", {"name_en": "stolen"}),
         ("GET", f"telemetry/query?device_id={d}&metric=level_pct", None),
         ("POST", f"alarms/{a}/acknowledge", None), ("PATCH", f"rules/{ids['rule_id']}", {"enabled": False}),
-        ("POST", f"work-orders/{w}/status", {"status": "in_progress"}),
-        ("POST", f"work-orders/{w}/notes", {"body": "hi"}), ("POST", f"work-orders/{w}/assign", {"assignee_id": demo_tech}),
+        ("GET", f"work-orders/{w}", None),
+        ("POST", f"work-orders/{w}/actions", {"kind": "start"}), ("POST", f"work-orders/{w}/actions", {"kind": "note", "note": "hi"}),
+        ("POST", f"work-orders/{w}/actions", {"kind": "assign", "assignee_id": demo_tech}),
+        ("POST", f"alarms/{a}/snooze", {"minutes": 30}),
+        ("POST", "work-orders", {"title": "x", "device_id": d}), ("POST", "work-orders", {"title": "x", "asset_id": ids["asset_id"]}),
+        ("POST", "silences", {"device_id": d, "minutes": 60, "reason": "x"}),
+        ("POST", "silences", {"asset_id": ids["asset_id"], "minutes": 60, "reason": "x"}),
         ("POST", "assets", {**names, "site_id": demo_site, "asset_type": "tank"}),
         ("POST", "assets", {**names, "site_id": site, "parent_id": ids["asset_id"], "asset_type": "tank"}),
         ("POST", "devices", {**new_device, "site_id": demo_site}),
         ("POST", "devices", {**new_device, "site_id": site, "asset_id": ids["asset_id"]}),
         ("POST", "devices", {**new_device, "site_id": site, "gateway_device_id": d}),
         ("POST", "rules", {**threshold, "asset_id": ids["asset_id"]}), ("POST", "rules", {**threshold, "device_id": d}),
+        ("POST", "rules", {**threshold, "device_id": own, "also": [
+            {"device_id": d, "metric": "level_pct", "comparator": "lt", "threshold": 1, "clear_threshold": 2}]}),
     ]
     for method, path, body in attempts:
         r = client.request(method, f"{V1}/{path}", json=body, headers=farm)
         assert r.status_code == 404, (method, path, r.text)
+    for path, body in [("rules", {**threshold, "device_id": own, "assignee_id": demo_tech}),
+                       ("work-orders", {"title": "x", "device_id": own, "assignee_id": demo_tech})]:
+        assert client.post(f"{V1}/{path}", json=body, headers=farm).status_code == 422
 
 
 def test_database_itself_refuses_a_cross_tenant_link(db, incident):
@@ -109,9 +122,9 @@ def test_roles(client, login, incident):
     w, a = incident["work_order_id"], incident["alarm_id"]
     viewer, tech, operator = login("viewer"), login("technician"), login("operator")
     assert client.post(f"{V1}/alarms/{a}/acknowledge", headers=viewer).status_code == 403
-    assert client.post(f"{V1}/work-orders/{w}/notes", json={"body": "x"}, headers=viewer).status_code == 403
+    assert client.post(f"{V1}/work-orders/{w}/actions", json={"kind": "note", "note": "x"}, headers=viewer).status_code == 403
     person = client.get(f"{V1}/technicians", headers=operator).json()[0]
-    assert client.post(f"{V1}/work-orders/{w}/assign", json={"assignee_id": person["id"]}, headers=tech).status_code == 403
+    assert client.post(f"{V1}/work-orders/{w}/actions", json={"kind": "assign", "assignee_id": person["id"]}, headers=tech).status_code == 403
     assert client.post(f"{V1}/devices", json={}, headers=operator).status_code == 403
 
 
@@ -121,19 +134,27 @@ def test_job_from_alarm_to_close_out(client, login, incident):
     assert client.post(f"{V1}/alarms/{a}/acknowledge", headers=operator).json()["status"] == "acknowledged"
     assert client.post(f"{V1}/alarms/{a}/acknowledge", headers=operator).status_code == 409
     person = client.get(f"{V1}/technicians", headers=operator).json()[0]
-    assert client.post(f"{V1}/work-orders/{w}/assign", json={"assignee_id": person["id"]},
-                       headers=operator).json()["assignee"] == "Demo technician"
 
-    def move(**body):
-        return client.post(f"{V1}/work-orders/{w}/status", json=body, headers=tech)
-    assert move(status="closed", note="x").status_code == 409
-    assert move(status="in_progress").status_code == 200
-    assert move(status="closed").status_code == 422
-    done = move(status="closed", note="Refilled the tank").json()
+    def act(kind, headers=tech, **body):
+        return client.post(f"{V1}/work-orders/{w}/actions", json={"kind": kind, **body}, headers=headers)
+    # The rule names the technician. Giving the job to the same person changes nothing.
+    job = act("assign", operator, assignee_id=person["id"]).json()
+    assert job["assignee"] == "Demo technician" and [n["kind"] for n in job["notes"]] == ["assignment"]
+    assert act("close", note="x").status_code == 409
+    assert act("accept").json()["status"] == "accepted"
+    assert act("start").json()["status"] == "in_progress"
+    assert act("close").status_code == 422
+    for step in job["checks"]:
+        act("check", check_id=step["id"])
+    photo = io.BytesIO()
+    Image.new("RGB", (40, 30)).save(photo, "PNG")
+    client.post(f"{V1}/work-orders/{w}/pictures?id={uuid.uuid4()}", content=photo.getvalue(), headers=tech)
+    done = act("close", note="Refilled the tank").json()
     assert done["status"] == "closed" and done["closed_at"]
-    assert [(n["kind"], n["body"]) for n in done["notes"]] == [
-        ("assignment", "Demo technician"), ("status", "in_progress"), ("status", "closed"), ("note", "Refilled the tank")]
-    assert client.post(f"{V1}/work-orders/{w}/notes", json={"body": "late"}, headers=tech).status_code == 409
+    assert [(n["kind"], n["body"]) for n in done["notes"] if n["kind"] not in ("check", "photo")] == [
+        ("assignment", "Demo technician"), ("status", "accepted"), ("status", "in_progress"), ("status", "closed"),
+        ("note", "Refilled the tank")]
+    assert act("note", note="late").status_code == 409
 
 
 def test_register_device_and_link_asset(client, login):

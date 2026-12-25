@@ -1,4 +1,4 @@
-# Architecture, as built up to phase 6
+# Architecture, as built up to phase 7
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
@@ -9,12 +9,13 @@ Modbus and BACnet:
 other devices, converters, RF gateways ─ MQTT over TLS, own login ─> mosquitto ──> worker ──> PostgreSQL + TimescaleDB <── api <── web
                                      │  connectors: protocol -> native message
                                      │  adapters:   profile  -> standard envelope
-                                     └─ rules -> alarms -> work orders
+                                     └─ rules -> alarms -> work orders -> notifications -> email, phones
 ```
 
 The worker is the only writer of telemetry. The API registers LoRaWAN devices with ChirpStack and records commands; the
 worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
 The worker also sends each site collector its settings. Modbus and BACnet are read only. See [site collector](edge-collector.md).
+Rules, work orders, notifications and the technician app: see [operations](operations.md).
 Devices with an MQTT login of their own: see [MQTT devices](mqtt-devices.md).
 
 ## The path of a message
@@ -64,11 +65,15 @@ limits on login attempts; password change and MFA.
 ## Choices that differ from the plan
 
 - **No Redis or Celery yet.** One worker process covers ingestion and the silence check. Add them when there are
-  scheduled reports. Commands wait in a database table, which survives a restart. The Redis that runs here belongs to
+  scheduled reports. Commands and notifications wait in database tables, which survive a restart. The Redis that runs here belongs to
   ChirpStack.
 - **ChirpStack keeps its tables in the same PostgreSQL server**, in its own database with its own login. A larger
   installation should separate them.
 - **BACnet is polled.** Change notifications (COV) are left out, because a lost one cannot be told from a steady value.
+- **Photos and signatures are kept in the database**, made small first. They are then covered by the same backup and the same
+  customer separation. Move them to file storage if they grow past a few gigabytes.
+- **The technician app is part of the website**, not a separate program. It keeps an ordered list of actions on the phone. Each
+  has its own identifier, so sending one twice changes nothing.
 - **The platform signs its own certificates** for site collectors. They have no revocation list: a replaced collector
   can still connect until its certificate expires, but nothing it sends is accepted.
 
@@ -82,6 +87,13 @@ Numbered messages were sent at 10 per second while parts were stopped, then coun
 | Broker killed while the worker was also down | 250 | 250 |
 
 This was one run of each on one computer, not a load test.
+
+Alarms and notifications, on the demo tank:
+
+| Stopped during the run | Result |
+|---|---|
+| Worker killed, 12 s, while the tank had just fallen below the limit | The alarm opened exactly one minute after the fall, as its rule says, and joined the unfinished work order |
+| Mail server off for 9 minutes from before the alarm. Worker and database killed while the emails waited | One alarm, one work order, and each email once |
 
 LoRaWAN, with the whole simulated fleet sending every 10 seconds:
 

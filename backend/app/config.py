@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings
@@ -36,6 +37,21 @@ class Settings(BaseSettings):
     # Holds the authority that signs collector certificates. Empty means no collector can be connected.
     ca_folder: str = ""
 
+    # Where people open the dashboard. Used in the links of emails.
+    public_url: str = "http://localhost:3000"
+    # Outgoing mail server. Without a host no email is sent; notifications still appear on the dashboard.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    mail_from: str = "alerts@localhost"
+    # Holds the key that signs notifications to phones and browsers. Empty means they cannot be switched on.
+    push_folder: str = ""
+    # Browsers name the address that messages for them go to. Only the browser makers' own services are accepted.
+    push_hosts: tuple[str, ...] = ("fcm.googleapis.com", ".push.services.mozilla.com", ".push.apple.com",
+                                   ".notify.windows.com")
+
     # Readings older than this are stored as history but do not raise alarms.
     live_window_s: int = 900
     # Device clocks may run slightly ahead; anything further ahead is rejected.
@@ -47,6 +63,8 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.environment != "development" and self.jwt_secret == DEV_SECRET:
             raise ValueError("Set your own JWT_SECRET outside development")
+        if self.smtp_password and self.smtp_security == "none":
+            raise ValueError("SMTP_SECURITY must be starttls or tls when a password is used")
         return self
 
 

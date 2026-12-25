@@ -46,7 +46,8 @@ def db(database):
     with psycopg.connect(database, row_factory=dict_row, options="-c timezone=UTC") as conn:
         conn.execute("""TRUNCATE mqtt_topics, device_commands, device_checks, site_scans, lorawan_links, raw_events, quarantined_messages,
                         telemetry_readings, latest_device_state,
-                        rule_states, alarm_events, alarms, work_order_notes, work_orders""")
+                        rule_states, alarm_events, alarms, work_order_notes, work_orders, work_order_checks,
+                        work_order_attachments, work_order_actions, silences, notifications, notification_deliveries""")
         conn.execute("UPDATE devices SET last_seen_at = NULL")
         conn.execute("UPDATE tenants SET last_work_order = 0")
         yield conn

@@ -13,6 +13,11 @@ export const usePlanningTabs = (): [string, string][] => {
   return [["/maintenance", t.maintenance], ["/programmes", t.planning.programmes], ["/collection", t.planning.rounds]];
 };
 
+export const usePeopleTabs = (): [string, string][] => {
+  const { t } = useI18n();
+  return [["/people", t.account.people], ["/people/log", t.account.log]];
+};
+
 /** Asks once more before something is gone. */
 export function Remove({ label, busy, onRemove }: { label: string; busy: boolean; onRemove: () => void }) {
   const { t } = useI18n();

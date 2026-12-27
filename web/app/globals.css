@@ -200,3 +200,17 @@ canvas.signature { width: 100%; max-width: 32rem; aspect-ratio: 800 / 260; backg
   .figures { font-size: 0.75rem; }
   .figures :is(th, td) { min-width: 0 !important; padding-inline-end: 0.5rem; }
 }
+
+/* Accounts */
+.login label[hidden] { display: none; }
+.login .stack { width: min(100%, 26rem); }
+.codes { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
+.scan-code { width: min(100%, 15rem); }
+.roles { margin: 0.5rem 0 0; }
+.roles dt { font-weight: 500; }
+.roles dd { margin: 0; }
+.person + .person { border-block-start: 1px solid var(--line); padding-block-start: 0.75rem; }
+.person summary { color: var(--ink); list-style-position: outside; }
+.person .inside { padding-block: 0.75rem; }
+.scan-code .qr { width: 100%; height: auto; }
+.person .edit { color: var(--petrol); text-decoration: underline; text-underline-offset: 0.2em; }

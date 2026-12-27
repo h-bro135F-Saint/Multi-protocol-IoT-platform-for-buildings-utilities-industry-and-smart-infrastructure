@@ -8,6 +8,7 @@ export type Device = Named<"name"> & Named<"model"> & Named<"site"> & {
   asset_en: string | null; asset_ar: string | null; gateway_device_id: string | null; asset_id: string | null;
   timezone: string; online: boolean; last_seen_at: string | null; expected_interval_s: number; profile_version: number;
   latest: Latest[]; site_id: string; model_key: string; capabilities: string[]; joins: boolean; control_enabled: boolean; commands: CommandSpec[]; link: Link | null; wire: Wire | null; mappable: boolean; points: Point[]; collects: boolean; carries: boolean; receives: boolean; connects: boolean; topic: string | null; decoder: string; install: Record<string, number>;
+  retired_at: string | null; retire_reason: string | null;
   earlier_units: { external_id: string; until: string; reason: string }[];
 };
 /** What the LoRaWAN network server knows about a device. */
@@ -96,7 +97,7 @@ export type Notice = Named<"subject"> & {
 export type Preferences = { email: boolean; push: boolean; min_severity: Alarm["severity"]; lang: "en" | "ar" | null; email_works?: boolean; push_key?: string | null };
 export type Rule = Named<"name"> & { id: string; kind: "threshold" | "offline"; severity: Alarm["severity"]; duration_s: number; clear_threshold: number | null; create_work_order: boolean; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean;
   also: Condition[]; active_days: number[] | null; active_from: string | null; active_to: string | null; escalate_after_s: number | null; assignee_id: string | null; checklist: { en: string; ar: string }[]; photo_required: boolean };
-export type Me = Named<"tenant"> & { id: string; name: string; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
+export type Me = Named<"tenant"> & { id: string; name: string; email: string; two_step: boolean; two_step_needed: boolean; role: "admin" | "manager" | "operator" | "technician" | "viewer" };
 export type RawEvent = { id: number; topic: string; payload: string; received_at: string; status: "accepted" | "rejected"; error: string | null; duplicate_count: number };
 export type History = { bucket_s: number; start: string; end: string; series: { channel: string; points: { at: string; avg: number | null; min: number | null; max: number | null }[] }[] };
 

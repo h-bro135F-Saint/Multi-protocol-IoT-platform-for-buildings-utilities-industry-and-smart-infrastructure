@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { call, useApi } from "@/lib/api";
 import { setLanguage, useI18n } from "@/lib/i18n";
@@ -14,6 +14,7 @@ const PLANNING = ["/maintenance", "/programmes", "/collection"];
 export default function Shell({ children }: { children: React.ReactNode }) {
   const { t, lang, pick } = useI18n();
   const path = usePathname();
+  const router = useRouter();
   const me = useMe();
   const unread = useApi<{ unread: number }>("notifications", ["notification"]).data?.unread ?? 0;
   const [left, setLeft] = useState(0);
@@ -23,6 +24,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     ["/", t.nav.overview], ["/devices", t.nav.devices], ["/assets", t.nav.assets], ["/alarms", t.nav.alarms],
     ...(technician ? [] : [["/rules", t.nav.rules]]), ["/work-orders", t.nav.workOrders],
     ...(technician ? [] : [["/maintenance", t.planning.title], ["/reports", t.reports.title], ["/catalogue", t.nav.catalogue]]),
+    ...(me?.role === "admin" ? [["/people", t.account.people]] : []),
   ];
   const current = (href: string) => (href === "/" ? path === "/" : href === "/maintenance" ? PLANNING.some((p) => path.startsWith(p)) : path.startsWith(href));
 
@@ -31,6 +33,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     void navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready)
       .then((worker) => worker.active?.postMessage("refresh")).catch(() => {});
   }, []);
+
+  // The server refuses everything else until it is set up.
+  useEffect(() => { if (me?.two_step_needed && path !== "/account") router.replace("/account"); }, [me?.two_step_needed, path, router]);
 
   async function signOut(anyway = false) {
     const waiting = me && !anyway ? await unsent(me.id) : 0;
@@ -52,6 +57,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <nav>{links.map(([href, label]) => <Link key={href} href={href} aria-current={current(href) ? "page" : undefined}>{label}</Link>)}</nav>
           <Link className="bell" href="/notifications" aria-current={current("/notifications") ? "page" : undefined}>{t.nav.notifications}{unread > 0 && <b className="num" aria-label={t.unread}>{unread > 99 ? "99+" : unread}</b>}</Link>
           <button className="plain" lang={lang === "ar" ? "en" : "ar"} onClick={() => setLanguage(lang === "ar" ? "en" : "ar")}>{t.switchLanguage}</button>
+          {me && <Link href="/account" aria-current={current("/account") ? "page" : undefined}>{t.account.title}</Link>}
           <button className="plain" onClick={() => void signOut().catch(() => {})}>{t.signOut}</button>
         </div>
       </header>

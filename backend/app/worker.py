@@ -15,6 +15,7 @@ import paho.mqtt.client as mqtt
 import psycopg
 from psycopg_pool import PoolTimeout
 
+from app.accounts import send_account_mail
 from app.collectors import Dispatcher
 from app.commands import close_overdue, dispatch_next
 from app.config import settings
@@ -26,6 +27,7 @@ from app.maintenance import make_planned_jobs
 from app.notifications import deliver_next
 from app.programmes import run_programmes
 from app.report_mail import queue_reports, send_next
+from app.watch import tidy, watch
 from app.work import check_deadlines
 from connectors.parse import SUBSCRIPTIONS
 
@@ -38,7 +40,7 @@ SETTLE_S = 20
 
 class Worker:
     def __init__(self):
-        self.pool = make_pool(settings().database_url, 6)
+        self.pool = make_pool(settings().database_url, 7)
         self.inbox: queue.Queue = queue.Queue()
         self.session = 0
         self.connected_at: float | None = None
@@ -112,6 +114,25 @@ class Worker:
         except (psycopg.OperationalError, PoolTimeout) as exc:
             log.warning("housekeeping skipped, database unavailable: %s", type(exc).__name__)
 
+    def watch_itself(self) -> None:
+        """Runs beside the rest, because telling the operator may wait for a slow mail server."""
+        next_tidy = 0.0
+        while self.running:
+            try:
+                with self.pool.connection(timeout=5) as conn:
+                    watch(conn, self.connected_at is not None, self.inbox.qsize())
+                if time.monotonic() >= next_tidy:
+                    with self.pool.connection(timeout=5) as conn:
+                        tidy(conn)
+                    next_tidy = time.monotonic() + 600
+            except (psycopg.OperationalError, PoolTimeout) as exc:
+                log.warning("cannot watch, database unavailable: %s", type(exc).__name__)
+            except Exception:
+                log.exception("could not watch the platform")
+            for _ in range(60):
+                if self.running:
+                    time.sleep(1)
+
     def send_commands(self) -> None:
         """Runs beside ingestion, so a slow network server never holds up readings."""
         while self.running:
@@ -133,11 +154,9 @@ class Worker:
         while self.running:
             more = False
             try:
-                with self.pool.connection(timeout=5) as conn:
-                    more = deliver_next(conn)
-                if not more:
+                for step in (send_account_mail, deliver_next, send_next):
                     with self.pool.connection(timeout=5) as conn:
-                        more = send_next(conn)
+                        more = step(conn) or more
             except (psycopg.OperationalError, PoolTimeout) as exc:
                 log.warning("notifications wait, database unavailable: %s", type(exc).__name__)
             except Exception:
@@ -179,7 +198,7 @@ class Worker:
 
     def run(self) -> None:
         self.pool.open()
-        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.send_notifications, self.plan_ahead,
+        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.send_notifications, self.plan_ahead, self.watch_itself,
                                                                      self.direct_collectors)]
         for helper in helpers:
             helper.start()

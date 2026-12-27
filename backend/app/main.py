@@ -122,5 +122,17 @@ def health(request: Request):
         with request.app.state.pool.connection(timeout=2) as conn:
             beat = conn.execute("SELECT beat_at, broker_connected FROM worker_heartbeat WHERE name = 'ingest'").fetchone()
         return {"status": "ok", "database": "ok", "ingest_worker": beat}
-    except psycopg.OperationalError:
+    except (psycopg.OperationalError, PoolTimeout):
         return JSONResponse({"status": "unavailable", "database": "unreachable"}, 503)
+
+
+@app.get("/status", tags=["health"])
+def status(request: Request):
+    """For a monitor outside. 200 while readings are taken in and nothing is wrong, otherwise 503. Says no more than that."""
+    try:
+        with request.app.state.pool.connection(timeout=2) as conn:
+            well = conn.execute("""SELECT EXISTS (SELECT 1 FROM worker_heartbeat WHERE name = 'ingest' AND beat_at > now() - interval '2 minutes')
+                                     AND NOT EXISTS (SELECT 1 FROM system_problems WHERE since < now() - interval '3 minutes') AS ok""").fetchone()["ok"]
+    except (psycopg.OperationalError, PoolTimeout):
+        well = False
+    return JSONResponse({"status": "ok" if well else "problem"}, 200 if well else 503)

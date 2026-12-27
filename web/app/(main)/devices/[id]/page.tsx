@@ -15,7 +15,7 @@ import { Pending, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { PROTOCOLS } from "@/lib/labels";
-import type { Device, Me, MetricSpec, RawEvent, Rule } from "@/lib/types";
+import type { Device, EarlyWarnings, Me, MetricSpec, RawEvent, Rule } from "@/lib/types";
 
 export default function DevicePage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +27,7 @@ export default function DevicePage() {
   const me = useApi<Me>("auth/me").data;
   // Raw messages are for those who install and repair.
   const raw = useApi<RawEvent[]>(me && me.role !== "viewer" ? `devices/${id}/raw-events?limit=10` : null, ["telemetry"]);
+  const early = useApi<EarlyWarnings>(`early-warnings?device_id=${id}`, ["notification"]);
   const d = device.data;
   if (!d || !metrics.data) return <Pending error={device.error ?? metrics.error} />;
   const canManage = me && !d.retired_at && ["admin", "manager"].includes(me.role);
@@ -44,6 +45,7 @@ export default function DevicePage() {
       </div>
       {d.retired_at && <p className="notice">{t.reason}: {d.retire_reason}</p>}
       {!d.retired_at && d.model_status === "simulated" && <p className="notice small">{t.simulatedNote} <Link href={`/catalogue/${d.model_key}`}>{t.whatIsMissing}</Link></p>}
+      {!!early.data?.items.length && !d.retired_at && <p className="notice small">{early.data.items.map((w) => t.early.says[w.kind][w.rising ? "up" : "down"](metrics.data![w.metric]![lang])).join(t.comma)}. <Link href="/early">{t.early.title}</Link></p>}
       {device.error && <Pending error={device.error} />}
 
       {!d.retired_at && !d.last_seen_at && !d.joins && !d.wire && !d.collects && !d.connects && !d.topic && <p className="notice">{t.waiting}</p>}

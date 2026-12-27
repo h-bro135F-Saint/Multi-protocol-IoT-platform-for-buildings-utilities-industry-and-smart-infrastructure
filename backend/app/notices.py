@@ -10,7 +10,7 @@ from app.db import notify
 OFFICE = ["admin", "manager", "operator"]
 RANK = {"info": 0, "warning": 1, "critical": 2}
 # People can limit these by severity. The others are about their own work and always come through.
-LIMITED = {"alarm_opened", "alarm_reminder"}
+LIMITED = {"alarm_opened", "alarm_reminder", "early_warning"}
 # Several alarms at once go out as one email.
 GATHER = {"email": timedelta(seconds=15), "push": timedelta(seconds=2)}
 

@@ -16,6 +16,7 @@ from app.config import settings
 from app.devices import register
 from app.external import new_login
 from simulator.fleet import EDGE, FLEET, JOIN_EUI, OTHER_FLEET, app_key
+from simulator.physics import WORN_PUMP
 
 
 def _logins(db, demo: list[str]) -> None:
@@ -28,7 +29,10 @@ def _logins(db, demo: list[str]) -> None:
     logins = {ext: known[ext] if known.get(ext, {}).get("username") == r["username"]
               else new_login(db, r["tenant_id"], r["id"]) for ext, r in now.items()}
     ca = (Path(settings().ca_folder) / "ca.crt").read_text()
-    file.write_text(json.dumps({ext: {**login, "ca": ca} for ext, login in logins.items()}))
+    # The simulated faults go on from where the invented history left them. A demo that was started without them stays without.
+    begun = db.execute("""SELECT extract(epoch FROM d.created_at)::float AS at FROM devices d JOIN rules r ON r.device_id = d.id
+                          WHERE d.external_id = %s AND r.metric = 'vibration_mm_s'""", [WORN_PUMP]).fetchone()
+    file.write_text(json.dumps({ext: {**login, "ca": ca} for ext, login in logins.items()} | {"begun": known.get("begun") or (begun and begun["at"])}))
 
 
 def main() -> None:

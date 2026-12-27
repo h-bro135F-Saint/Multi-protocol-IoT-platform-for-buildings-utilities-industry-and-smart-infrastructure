@@ -18,7 +18,7 @@ from app.external import new_login
 from app.ingest import ingest
 from simulator.encode import as_bytes, message, mqtt_messages, profile_of
 from simulator.fleet import CONNECTIONS, FARM_GATEWAY, FLEET, GATEWAY, OTHER_FLEET, SHARED
-from simulator.physics import play
+from simulator.physics import DAY, LEAKING_METER, WORN_PUMP, play
 
 ASSETS = {
     "roof": ("building", "Roof", "السطح"), "plant": ("plant_room", "Plant room", "غرفة المعدات"),
@@ -112,6 +112,7 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
                    [tid, wanted, devices[source], metric, name])
     if fleet is FLEET:
         planned_work(db, tid, sid, assets, devices)
+        wear_and_leak(db, tid, devices[WORN_PUMP])
     # The plan's example waits five minutes; the demo waits one so the alarm is seen sooner.
     db.execute(
         """INSERT INTO rules (tenant_id, name_en, name_ar, kind, asset_id, metric, comparator, threshold,
@@ -153,6 +154,12 @@ def planned_work(db, tid, sid, assets, devices) -> None:
                    [tid, title, title_ar, assets[asset], every, unit, due, due, Jsonb(steps)])
 
 
+def wear_and_leak(db, tid, device) -> None:
+    """The limit is invented. What is right for a pump is in its maker's papers."""
+    db.execute("""INSERT INTO rules (tenant_id, name_en, name_ar, kind, device_id, metric, comparator, threshold, clear_threshold, duration_s, severity)
+                  VALUES (%s,'High pump vibration','ارتفاع اهتزاز المضخة','threshold',%s,'vibration_mm_s','gt',4.5,4,600,'warning')""", [tid, device])
+
+
 def history(db, fleet, gateway: str) -> None:
     """Past readings for the charts, through the normal ingestion path. Live data then comes over the broker."""
     if not settings().demo_history_hours:
@@ -161,9 +168,15 @@ def history(db, fleet, gateway: str) -> None:
     logins = {r["external_id"]: r["username"] for r in db.execute(
         "SELECT d.external_id, l.username FROM mqtt_logins l JOIN devices d ON d.id = l.device_id WHERE l.revoked_at IS NULL")}
     now = int(time.time())
-    for when in range(now - settings().demo_history_hours * 3600, now + 1, 300):
-        for d in fleet:
-            at, values = datetime.fromtimestamp(when, UTC), play(d, when, None)
+    begun = db.execute("SELECT extract(epoch FROM min(created_at))::float AS at FROM devices WHERE external_id = ANY(%s)",
+                       [[d["external_id"] for d in fleet]]).fetchone()["at"]
+    recent = now - settings().demo_history_hours * 3600
+    # The early warnings need some weeks to learn from. Only the devices they have something to say about get them.
+    told = [d for d in fleet if d["external_id"] in (WORN_PUMP, LEAKING_METER)]
+    past = [(when, told) for when in range(now - 35 * DAY, recent, 1800)] if told else []
+    for when, devices_then in [*past, *((when, fleet) for when in range(recent, now + 1, 300))]:
+        for d in devices_then:
+            at, values = datetime.fromtimestamp(when, UTC), play(d, when, None, begun)
             if username := logins.get(d["external_id"]) or logins.get(d["via"]):
                 messages = [m for m in mqtt_messages(d, values, at, username) if not m[0].endswith("bridge/state")]
             else:

@@ -105,6 +105,9 @@ Reports shows energy, water, air, air conditioning, streetlights, waste, and ala
 prices are made up; enter your own under Report settings. Planning holds the maintenance plans, the timed lighting and the
 collection rounds. A fresh installation has only minutes of history, so choose Day first. Details: [reports and planning](docs/reports.md).
 
+Planning > Early warnings points out readings that are not as usual for a device, and wear that is heading for a limit. The demo has a
+worn pump and a leaking pipe to find. Tried on invented data only. Details: [early warnings](docs/early-warnings.md).
+
 ## On a real server
 
 The above is a demonstration with known passwords. [Deployment](docs/deployment.md) sets up a real server with https, new secrets,
@@ -140,7 +143,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `web/` | Arabic/English dashboard |
 | `firmware/` | The program and workbench tool of [our own device](docs/own-device.md), a prototype that has only run on an emulated chip |
 | `infrastructure/` | Settings for the message broker and ChirpStack, the backup program, and the setup of a real server |
-| `docs/` | [Architecture](docs/architecture.md), [support matrix](docs/support-matrix.md), [commissioning guides](docs/commissioning.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md), [reports and planning](docs/reports.md) |
+| `docs/` | [Architecture](docs/architecture.md), [support matrix](docs/support-matrix.md), [commissioning guides](docs/commissioning.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md), [reports and planning](docs/reports.md), [early warnings](docs/early-warnings.md) |
 | `docs/`, for running it | [Deployment](docs/deployment.md), [runbooks](docs/runbooks.md), [customer onboarding](docs/onboarding.md), [security](docs/security.md), [Saudi checks](docs/saudi.md), templates for [service levels](docs/templates/service-agreement.md) and the [pilot report](docs/templates/pilot-report.md) |
 
 ## License

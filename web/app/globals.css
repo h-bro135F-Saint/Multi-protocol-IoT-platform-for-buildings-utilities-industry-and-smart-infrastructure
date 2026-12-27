@@ -87,6 +87,7 @@ tbody tr:last-child td { border: 0; }
 pre { margin: 0.4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8125rem; max-width: 40rem; direction: ltr; text-align: left; }
 summary { cursor: pointer; color: var(--petrol); }
 
+.swatch { display: inline-block; width: 1rem; height: 0.7rem; background: var(--vessel); vertical-align: middle; margin-inline-end: 0.4rem; }
 .chart { height: 19rem; direction: ltr; }
 .tip { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0.4rem 0.7rem; font-size: 0.875rem; }
 .key { display: inline-block; width: 1rem; height: 0; border-block-start: 3px solid; vertical-align: middle; margin-inline-end: 0.4rem; }

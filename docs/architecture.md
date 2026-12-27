@@ -16,7 +16,8 @@ The worker is the only writer of telemetry. The API registers LoRaWAN devices wi
 worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
 The worker also sends each site collector its settings. Modbus and BACnet are read only. See [site collector](edge-collector.md).
 Rules, work orders, notifications and the technician app: see [operations](operations.md).
-Reports, timed settings, planned maintenance and collection rounds: see [reports](reports.md).
+Reports, timed settings, planned maintenance and collection rounds: see [reports](reports.md). Unusual readings and wear: see
+[early warnings](early-warnings.md).
 Devices with an MQTT login of their own: see [MQTT devices](mqtt-devices.md).
 
 ## The path of a message

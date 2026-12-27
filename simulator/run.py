@@ -102,8 +102,8 @@ class Gateway:
 class Node:
     """One simulated LoRaWAN sensor or controller."""
 
-    def __init__(self, device: dict, gateway: Gateway):
-        self.device, self.gateway = device, gateway
+    def __init__(self, device: dict, gateway: Gateway, begun: float | None):
+        self.device, self.gateway, self.begun = device, gateway, begun
         self.profile = profile_of(device["model_key"])
         self.radio = LorawanDevice(device["external_id"], JOIN_EUI, bytes.fromhex(app_key(device["external_id"])))
         self.settings: dict = {}
@@ -118,7 +118,7 @@ class Node:
             if not self.radio.session:
                 self.gateway.up(self.radio.join_request())
                 return
-            values = obey(play(self.device, time.time(), self.cycle), self.settings)
+            values = obey(play(self.device, time.time(), self.cycle, self.begun), self.settings)
             port, data = uplink(self.device, self.profile, change(values) if change else values,
                                 health=self.reports % 6 == 0)
             self.reports += 1
@@ -195,14 +195,16 @@ def main() -> None:
     client.connect_async(os.environ.get("MQTT_HOST", "localhost"), int(os.environ.get("MQTT_PORT", "1883")))
     client.loop_start()
 
+    file = Path(os.environ.get("LOGINS_FILE", "/nowhere"))
+    logins = json.loads(file.read_text()) if file.exists() else {}
+    begun = logins.pop("begun", None)
     nodes = []
     for device, home in [*((d, GATEWAY) for d in [*FLEET, *SPARE]), *((d, FARM_GATEWAY) for d in OTHER_FLEET)]:
         profile = profile_of(device["model_key"])
         if profile["protocol"] == "lorawan" and device["external_id"] not in gateways:
-            nodes.append(Node(device, gateways[home]))
+            nodes.append(Node(device, gateways[home], begun))
 
-    logins = Path(os.environ.get("LOGINS_FILE", "/nowhere"))
-    direct = connect([*FLEET, *SPARE_MQTT], json.loads(logins.read_text()) if logins.exists() else {})
+    direct = connect([*FLEET, *SPARE_MQTT], logins, begun)
     threading.Thread(target=lambda: asyncio.run(serve_site()), daemon=True).start()
     started = time.time()
     while not stopping.is_set():

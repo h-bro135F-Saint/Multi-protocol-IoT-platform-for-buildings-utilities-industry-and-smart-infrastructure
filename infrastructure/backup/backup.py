@@ -146,7 +146,7 @@ def unpack(file: str, folder: Path) -> None:
     age = subprocess.Popen(["age", "-d", "-i", "/key", file], stdout=subprocess.PIPE)
     tar = subprocess.run(["tar", "-C", str(folder), "-xf", "-"], stdin=age.stdout, check=False)
     if age.wait():
-        sys.exit("The backup could not be opened. Is /key the private key that belongs to it?")
+        sys.exit("The backup could not be opened. Either /key is not the private key that belongs to it, or the file is damaged.")
     if tar.returncode:
         sys.exit("The backup file is damaged. Try the one before it.")
 

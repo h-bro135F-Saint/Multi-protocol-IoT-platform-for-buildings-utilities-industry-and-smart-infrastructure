@@ -38,7 +38,7 @@ The registers are listed in `core/node.c`. The signature check comes from [Monoc
 
 ```
 python tools/node.py new-key keys/device                                 # once; see below
-make KEY=keys/device.pub                                                 # needs arm-none-eabi-gcc
+make KEY=keys/device.pub                                                 # needs gcc-arm-none-eabi and libnewlib-arm-none-eabi
 python tools/node.py sign build/board/app.bin 1.0.0 keys/device.key node-1.0.0.img
 ```
 

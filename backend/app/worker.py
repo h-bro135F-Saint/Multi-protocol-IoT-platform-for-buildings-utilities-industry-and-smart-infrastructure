@@ -15,6 +15,7 @@ import paho.mqtt.client as mqtt
 import psycopg
 from psycopg_pool import PoolTimeout
 
+from app import early
 from app.accounts import send_account_mail
 from app.collectors import Dispatcher
 from app.commands import close_overdue, dispatch_next
@@ -177,6 +178,17 @@ class Worker:
                     log.exception("%s failed", step.__name__)
             time.sleep(5)
 
+    def look_for_early_signs(self) -> None:
+        """Each hour, whether a reading is not as usual. On its own, because it reads weeks of history."""
+        while self.running:
+            try:
+                early.watch(self.pool, datetime.now(UTC))
+            except (psycopg.OperationalError, PoolTimeout) as exc:
+                log.warning("early warnings wait, database unavailable: %s", type(exc).__name__)
+            except Exception:
+                log.exception("could not look for early signs")
+            time.sleep(30)
+
     def direct_collectors(self) -> None:
         """Settings and requests for site collectors, logins for the broker, and readings for converters."""
         def publish(topic: str, body: bytes, keep: bool) -> None:
@@ -199,7 +211,7 @@ class Worker:
     def run(self) -> None:
         self.pool.open()
         helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.send_notifications, self.plan_ahead, self.watch_itself,
-                                                                     self.direct_collectors)]
+                                                                     self.direct_collectors, self.look_for_early_signs)]
         for helper in helpers:
             helper.start()
         self.client.connect_async(settings().mqtt_host, settings().mqtt_port, keepalive=60)

@@ -9,7 +9,7 @@ import { forgetMe, useMe } from "@/lib/me";
 import { forget, unsent } from "@/lib/phone";
 import { switchOff } from "@/lib/push";
 
-const PLANNING = ["/maintenance", "/programmes", "/collection"];
+const PLANNING = ["/maintenance", "/early", "/programmes", "/collection"];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const { t, lang, pick } = useI18n();

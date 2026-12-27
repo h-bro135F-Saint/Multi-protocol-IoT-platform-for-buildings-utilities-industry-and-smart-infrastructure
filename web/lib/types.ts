@@ -88,12 +88,20 @@ export type Silence = {
   id: string; reason: string; until: string; created_by_name: string; timezone: string; device_en: string | null; device_ar: string | null;
   asset_en: string | null; asset_ar: string | null;
 };
-export type NoticeKind = "alarm_opened" | "alarm_escalated" | "alarm_reminder" | "job_assigned" | "job_rejected" | "job_reopened" | "job_respond_late" | "job_resolve_late" | "programme_failed" | "test";
+export type NoticeKind = "alarm_opened" | "alarm_escalated" | "alarm_reminder" | "job_assigned" | "job_rejected" | "job_reopened" | "job_respond_late" | "job_resolve_late" | "programme_failed" | "early_warning" | "test";
 export type Notice = Named<"subject"> & {
   id: string; kind: NoticeKind; severity: Alarm["severity"]; alarm_id: string | null; device_id: string | null; work_order_id: string | null;
   created_at: string; read_at: string | null; timezone: string | null;
   deliveries: { channel: "email" | "push"; status: "pending" | "sent" | "failed"; error: string | null }[];
 };
+export type EarlyWarning = Named<"device"> & Named<"asset"> & {
+  id: string; device_id: string; asset_id: string | null; metric: string; channel: string; kind: "unusual" | "trend" | "stuck"; rising: boolean; whole_day: boolean; timezone: string;
+  since: string; found_at: string; ended_at: string | null; value: number; usual: number | null;
+  limit_value: number | null; per_day: number | null; reaches_at: string | null; soonest_at: string | null; latest_at: string | null;
+  answer: "no_fault" | "normal_now" | null; answered_name: string | null; work_order_id: string | null; job_number: number | null;
+};
+export type EarlyWarnings = { items: EarlyWarning[]; watched: number; ready: number };
+export type EarlyChart = { step: "hour" | "day"; points: { at: string; value: number | null; low: number | null; high: number | null; ahead: number | null }[] };
 export type Preferences = { email: boolean; push: boolean; min_severity: Alarm["severity"]; lang: "en" | "ar" | null; email_works?: boolean; push_key?: string | null };
 export type Rule = Named<"name"> & { id: string; kind: "threshold" | "offline"; severity: Alarm["severity"]; duration_s: number; clear_threshold: number | null; create_work_order: boolean; metric: string | null; comparator: "lt" | "gt" | null; threshold: number | null; asset_id: string | null; device_id: string | null; enabled: boolean;
   also: Condition[]; active_days: number[] | null; active_from: string | null; active_to: string | null; escalate_after_s: number | null; assignee_id: string | null; checklist: { en: string; ar: string }[]; photo_required: boolean };

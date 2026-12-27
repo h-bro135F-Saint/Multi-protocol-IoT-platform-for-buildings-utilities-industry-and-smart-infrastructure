@@ -141,7 +141,7 @@ def owned(db, table: str, row_id: Any, tenant_id: str, lock: bool = False, past:
     A device out of service can be looked at (`past`), but nothing can be done with it any more.
     """
     assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "site_connections", "device_checks", "silences",
-                     "programmes", "maintenance_plans", "report_schedules"}
+                     "programmes", "maintenance_plans", "report_schedules", "early_findings"}
     row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s{' FOR UPDATE' * lock}",
                      [row_id, tenant_id]).fetchone()
     if not row:

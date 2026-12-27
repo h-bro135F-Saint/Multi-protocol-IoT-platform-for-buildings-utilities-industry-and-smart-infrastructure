@@ -15,6 +15,7 @@ from app import (
     collectors,
     commands,
     devices,
+    early,
     external,
     jobs,
     maintenance,
@@ -68,7 +69,7 @@ api = APIRouter(prefix="/api/v1")
 for router in (accounts.mine, accounts.people):
     api.include_router(router)
 for module in (auth, devices, commands, collectors, external, telemetry, operations, jobs, notifications, reports, report_mail, programmes,
-               collection, maintenance):
+               collection, maintenance, early):
     api.include_router(module.router)
 
 

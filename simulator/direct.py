@@ -23,8 +23,8 @@ STALE_S = 180  # the platform repeats every reading each minute
 class Direct:
     """One login, and the devices that send through it."""
 
-    def __init__(self, device: dict, behind: list[dict], login: dict):
-        self.device, self.behind, self.login = device, behind, login
+    def __init__(self, device: dict, behind: list[dict], login: dict, begun: float | None):
+        self.device, self.behind, self.login, self.begun = device, behind, login, begun
         self.zigbee = profile_of(device["model_key"]).get("directory") == "zigbee2mqtt"
         self.started = time.time()
         self.shown: dict[str, tuple[dict, float]] = {}
@@ -65,7 +65,7 @@ class Direct:
 
     def report(self, now: float, cycle: int, change) -> None:
         for device in [self.device, *self.behind]:
-            values = play(device, now, cycle)
+            values = play(device, now, cycle, self.begun)
             if "bridge_last_update_age_s" in values:
                 values |= {"bridge_errors_total": self.errors, "bridge_last_update_age_s": round(
                     now - max((at for _, at in self.shown.values()), default=self.started), 1)}
@@ -113,12 +113,12 @@ async def serve_shown(converter: Direct) -> None:
         await asyncio.sleep(1)
 
 
-def connect(fleet: list[dict], logins: dict[str, dict]) -> list[Direct]:
+def connect(fleet: list[dict], logins: dict[str, dict], begun: float | None = None) -> list[Direct]:
     out = []
     for device in fleet:
         if device["external_id"] in logins:
             behind = [d for d in fleet if d["via"] == device["external_id"]]
-            out.append(Direct(device, behind, logins[device["external_id"]]))
+            out.append(Direct(device, behind, logins[device["external_id"]], begun))
     for d in out:
         if d.device["model_key"] == "converter_mqtt_to_bacnet":
             threading.Thread(target=lambda c=d: asyncio.run(serve_shown(c)), daemon=True).start()

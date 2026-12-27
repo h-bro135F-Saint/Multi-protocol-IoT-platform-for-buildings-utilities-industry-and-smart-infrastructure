@@ -10,7 +10,7 @@ export const useReportTabs = (): [string, string][] => {
 
 export const usePlanningTabs = (): [string, string][] => {
   const { t } = useI18n();
-  return [["/maintenance", t.maintenance], ["/programmes", t.planning.programmes], ["/collection", t.planning.rounds]];
+  return [["/maintenance", t.maintenance], ["/early", t.early.title], ["/programmes", t.planning.programmes], ["/collection", t.planning.rounds]];
 };
 
 export const usePeopleTabs = (): [string, string][] => {

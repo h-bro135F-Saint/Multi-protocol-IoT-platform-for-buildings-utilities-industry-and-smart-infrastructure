@@ -5,6 +5,7 @@ from random import gauss
 
 EPOCH = 1_760_000_000  # counters start here
 DAY = 86400
+WORN_PUMP, LEAKING_METER = "pump-monitor-01", "a84041000181c014"
 
 
 def wave(ts: float, period: float, low: float, high: float) -> float:
@@ -24,9 +25,17 @@ def tank_percent(ts: float, cycle: float | None) -> float:
     return 80 - 35 * (cycle - 520) / 200
 
 
-def play(device: dict, ts: float, cycle: float | None) -> dict:
-    """What a device of the simulated fleet measures now. The generic model needs to be told what it is."""
-    return measure(device.get("plays", device["model_key"]), device["install"], ts + 3600 * device.get("phase_h", 0), cycle)
+def play(device: dict, ts: float, cycle: float | None, begun: float | None = None) -> dict:
+    """What a device of the simulated fleet measures now. The generic model needs to be told what it is.
+    begun: when the demo was first started. Two faults are timed by it, for the early warnings to find."""
+    values = measure(device.get("plays", device["model_key"]), device["install"], ts + 3600 * device.get("phase_h", 0), cycle)
+    if begun is not None and device["external_id"] == WORN_PUMP:  # a bearing that has been wearing out for three weeks
+        worn = min(1.0, max(0.0, (ts - begun) / DAY + 20) / 27)
+        values["vibration_mm_s"] = round(values["vibration_mm_s"] + 2.3 * worn, 2)
+    if begun is not None and device["external_id"] == LEAKING_METER and ts > begun - 2 * DAY:  # a pipe that broke two days ago
+        values["flow_m3_h"] += 0.5
+        values["water_volume_m3"] += 0.5 * (ts - begun + 2 * DAY) / 3600
+    return values
 
 
 def raw(device: dict, p: dict, values: dict) -> float:

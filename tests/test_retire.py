@@ -29,7 +29,7 @@ def conn(database):
     with psycopg.connect(database, row_factory=dict_row, autocommit=True) as c:
         start = c.execute("SELECT now() AS t").fetchone()["t"]
         yield c
-        c.execute("""TRUNCATE alarm_events, alarms, work_order_notes, work_orders, work_order_checks, work_order_attachments, work_order_actions,
+        c.execute("""TRUNCATE alarm_events, alarms, work_order_notes, early_findings, work_orders, work_order_checks, work_order_attachments, work_order_actions,
                      rule_states, notifications, notification_deliveries, programme_targets, device_commands, lorawan_links,
                      latest_device_state, telemetry_readings, raw_events, quarantined_messages, silences, maintenance_plans""")
         c.execute("DELETE FROM rules WHERE name_en = 'Own rule'")

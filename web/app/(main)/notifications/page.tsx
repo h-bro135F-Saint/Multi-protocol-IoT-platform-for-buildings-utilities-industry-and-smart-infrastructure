@@ -22,7 +22,7 @@ export default function NotificationsPage() {
   }, [unread]);
   if (!list.data) return <Pending error={list.error} />;
   const target = (n: Notice) =>
-    n.work_order_id && (role === "technician" || n.kind.startsWith("job_")) ? (role === "technician" ? `/jobs?id=${n.work_order_id}` : `/work-orders/${n.work_order_id}`) : n.alarm_id ? "/alarms" : n.kind === "programme_failed" ? "/programmes" : undefined;
+    n.work_order_id && (role === "technician" || n.kind.startsWith("job_")) ? (role === "technician" ? `/jobs?id=${n.work_order_id}` : `/work-orders/${n.work_order_id}`) : n.alarm_id ? "/alarms" : n.kind === "programme_failed" ? "/programmes" : n.kind === "early_warning" ? "/early" : undefined;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <>

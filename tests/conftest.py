@@ -50,7 +50,8 @@ def db(database):
                         telemetry_readings, latest_device_state,
                         rule_states, alarm_events, alarms, work_order_notes, work_orders, work_order_checks,
                         work_order_attachments, work_order_actions, silences, notifications, notification_deliveries,
-                        programmes, programme_targets, maintenance_plans, prices, air_limits, report_schedules, report_mails, device_replacements""")
+                        programmes, programme_targets, maintenance_plans, prices, air_limits, report_schedules, report_mails, device_replacements,
+                        early_usual, early_findings, early_checked""")
         conn.execute("UPDATE devices SET last_seen_at = NULL")
         conn.execute("UPDATE tenants SET last_work_order = 0")
         yield conn

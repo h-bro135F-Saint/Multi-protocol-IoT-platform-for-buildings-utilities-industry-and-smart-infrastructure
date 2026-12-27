@@ -67,11 +67,11 @@ def full_at(hours: list[dict]) -> datetime | None:
 
 
 def bins(db, tenant_id, site_id, now: datetime) -> list[dict]:
-    devices = [d for d in site_devices(db, tenant_id, site_id, ["fill_pct"]) if d["asset_id"]]
+    devices = [d for d in site_devices(db, tenant_id, site_id, ["fill_pct"]) if d["asset_id"] and not d["retired_at"]]
     data = hourly(db, tenant_id, devices, ["fill_pct"], now - LOOK_BACK, now)
     latest = {(r["device_id"], r["metric"]): r for r in db.execute(
         "SELECT * FROM latest_device_state WHERE tenant_id = %s AND metric IN ('fill_pct', 'weight_kg') AND channel = '' AND quality = 'good'", [tenant_id])}
-    weights = {d["asset_id"]: latest.get((d["id"], "weight_kg")) for d in site_devices(db, tenant_id, site_id, ["weight_kg"])}
+    weights = {d["asset_id"]: latest.get((d["id"], "weight_kg")) for d in site_devices(db, tenant_id, site_id, ["weight_kg"]) if not d["retired_at"]}
     places = {r["id"]: r for r in db.execute("SELECT * FROM assets WHERE tenant_id = %s AND site_id = %s", [tenant_id, site_id])}
     planned = {r["asset_id"]: r for r in db.execute(
         """SELECT c.asset_id, w.id, w.number FROM work_order_checks c JOIN work_orders w ON w.id = c.work_order_id
@@ -96,7 +96,7 @@ def overview(site_id: UUID, session: Current, db: Db):
         """SELECT d.id, d.name_en, d.name_ar, la.value AS latitude, lo.value AS longitude, la.observed_at FROM devices d
            JOIN latest_device_state la ON la.device_id = d.id AND la.metric = 'latitude_deg' AND la.quality = 'good'
            JOIN latest_device_state lo ON lo.device_id = d.id AND lo.metric = 'longitude_deg' AND lo.quality = 'good'
-           WHERE d.tenant_id = %s AND d.site_id = %s ORDER BY d.name_en""", [session.tenant_id, site_id]).fetchall()
+           WHERE d.tenant_id = %s AND d.site_id = %s AND d.retired_at IS NULL ORDER BY d.name_en""", [session.tenant_id, site_id]).fetchall()
     return {"bins": bins(db, session.tenant_id, site_id, datetime.now(UTC)), "vehicles": vehicles,
             "site": {k: site[k] for k in ("latitude", "longitude", "timezone")}}
 

@@ -136,7 +136,7 @@ def check_offline(conn: Connection, now: datetime) -> None:
            JOIN rules r ON r.tenant_id = d.tenant_id AND r.kind = 'offline' AND r.enabled
              AND (r.device_id IS NULL OR r.device_id = d.id) AND (r.asset_id IS NULL OR r.asset_id = d.asset_id)
            LEFT JOIN alarms a ON a.rule_id = r.id AND a.device_id = d.id AND a.status <> 'cleared'
-           WHERE d.last_seen_at IS NOT NULL""", {"now": now}).fetchall()
+           WHERE d.last_seen_at IS NOT NULL AND d.retired_at IS NULL""", {"now": now}).fetchall()
     for row in rows:
         rule = rules.get(row["rule_id"])
         if row["alarm_id"] and not row["silent"]:

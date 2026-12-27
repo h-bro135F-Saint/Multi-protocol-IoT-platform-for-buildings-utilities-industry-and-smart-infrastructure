@@ -34,7 +34,7 @@ def _find_device(conn: Connection, external_id: str) -> dict | None:
     return conn.execute(
         """SELECT d.*, g.external_id AS gateway_external_id FROM devices d
            LEFT JOIN devices g ON g.id = d.gateway_device_id
-           WHERE d.external_id = %s FOR UPDATE OF d""", [external_id]).fetchone()
+           WHERE d.external_id = %s AND d.retired_at IS NULL FOR UPDATE OF d""", [external_id]).fetchone()
 
 
 def _record(conn, device, topic, payload, event_id, observed_at, now, error) -> dict:

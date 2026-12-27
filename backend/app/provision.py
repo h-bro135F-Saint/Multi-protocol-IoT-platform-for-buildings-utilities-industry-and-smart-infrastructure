@@ -41,7 +41,7 @@ def main() -> None:
         if access and (not file.exists() or json.loads(file.read_text())["id"] != str(access["id"])):
             file.write_text(json.dumps(issue(db, str(access["id"]))))
         _logins(db, demo)
-        rows = db.execute("SELECT * FROM devices WHERE external_id = ANY(%s) ORDER BY created_at", [demo]).fetchall()
+        rows = db.execute("SELECT * FROM devices WHERE external_id = ANY(%s) AND retired_at IS NULL ORDER BY created_at", [demo]).fetchall()
     for row in rows:
         definition = profiles()[(row["model_key"], row["profile_version"])]
         if definition["protocol"] == "lorawan":

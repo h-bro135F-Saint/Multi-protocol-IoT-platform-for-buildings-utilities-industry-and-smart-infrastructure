@@ -20,7 +20,7 @@ from adapters.registry import (
     profiles,
     uses_join,
 )
-from app.auth import Current, Db, Manager
+from app.auth import Current, Db, Manager, Technician
 from app.db import audit
 from app.engine import reset_rule
 from app.network import NetworkUnavailable, network
@@ -32,7 +32,7 @@ REFS = {"points": r"[A-Za-z0-9/_.-]{1,80},[0-9]{1,7}", "slots": r"slot,[0-9]{1,3
 
 DEVICE_SQL = """
 SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gateway_device_id, d.install,
-       d.expected_interval_s, d.last_seen_at, d.profile_version, d.control_enabled, d.in_site_total,
+       d.expected_interval_s, d.last_seen_at, d.profile_version, d.control_enabled, d.in_site_total, d.retired_at, d.retire_reason,
        coalesce(d.last_seen_at > now() - make_interval(secs => 3 * d.expected_interval_s), false) AS online,
        m.key AS model_key, m.name_en AS model_en, m.name_ar AS model_ar, m.family_key, m.status AS model_status,
        p.protocol, p.definition->'headline' AS headline,
@@ -135,14 +135,19 @@ class Points(BaseModel):
     points: list[Point] = Field(max_length=500)
 
 
-def owned(db, table: str, row_id: Any, tenant_id: str, lock: bool = False) -> dict:
-    """Fetches a row only if this tenant owns it. Another tenant's id looks exactly like a missing one."""
+def owned(db, table: str, row_id: Any, tenant_id: str, lock: bool = False, past: bool = False) -> dict:
+    """Fetches a row only if this tenant owns it. Another tenant's id looks exactly like a missing one.
+
+    A device out of service can be looked at (`past`), but nothing can be done with it any more.
+    """
     assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "site_connections", "device_checks", "silences",
                      "programmes", "maintenance_plans", "report_schedules"}
     row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s{' FOR UPDATE' * lock}",
                      [row_id, tenant_id]).fetchone()
     if not row:
         raise HTTPException(404, "Not found")
+    if row.get("retired_at") and not past:
+        raise HTTPException(409, "This device is out of service")
     return row
 
 
@@ -217,8 +222,10 @@ def create_asset(body: AssetIn, session: Manager, db: Db):
 
 
 @router.get("/devices")
-def devices(session: Current, db: Db):
-    rows = db.execute(DEVICE_SQL + " ORDER BY f.position, d.name_en", {"tenant": session.tenant_id}).fetchall()
+def devices(session: Current, db: Db, retired: bool = False):
+    """Those in service, or with `retired` those that were taken out of it."""
+    rows = db.execute(f"{DEVICE_SQL} AND d.retired_at IS {'NOT ' * retired}NULL ORDER BY f.position, d.name_en",
+                      {"tenant": session.tenant_id}).fetchall()
     return _with_capabilities(db, rows)
 
 
@@ -399,9 +406,7 @@ def replace_device(device_id: UUID, body: Replacement, session: Manager, db: Db)
                [session.tenant_id, device_id, old["external_id"], identifier, body.reason.strip(), session.user_id])
     db.execute("DELETE FROM lorawan_links WHERE device_id = %s", [device_id])
     db.execute("UPDATE mqtt_logins SET revoked_at = now() WHERE device_id = %s AND revoked_at IS NULL", [device_id])
-    db.execute("""UPDATE device_commands SET status = CASE status WHEN 'pending' THEN 'expired' ELSE 'failed' END,
-                    error = CASE status WHEN 'sent' THEN 'no_answer' END, finished_at = now()
-                  WHERE device_id = %s AND status IN ('pending','sent')""", [device_id])
+    end_commands(db, device_id)
     if "points" not in after:
         gone = [r["metric"] for r in db.execute("DELETE FROM latest_device_state WHERE device_id = %s AND NOT metric = ANY(%s) "
                                                 "RETURNING metric", [device_id, list(capabilities(after))]).fetchall()]
@@ -415,6 +420,52 @@ def replace_device(device_id: UUID, body: Replacement, session: Manager, db: Db)
             register(session.tenant_id, {**old, **body.model_dump(), "external_id": identifier}, after)
             network().remove(old["external_id"], not uses_join(before))
     return device(device_id, session, db)
+
+
+class Retirement(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/devices/{device_id}/retire")
+def retire_device(device_id: UUID, body: Retirement, session: Manager, db: Db):
+    """Takes a device out of service for good. Its history stays; its identifier can be registered again as a new device."""
+    row = owned(db, "devices", device_id, session.tenant_id, lock=True)
+    definition = profiles()[(row["model_key"], row["profile_version"])]
+    behind = db.execute("SELECT count(*) AS n FROM devices WHERE gateway_device_id = %s AND retired_at IS NULL", [device_id]).fetchone()["n"]
+    if behind:
+        raise HTTPException(409, "Other devices still connect through this one")
+    now = {"id": device_id}
+    db.execute("""UPDATE devices SET retired_at = now(), retired_by = %s, retire_reason = %s, control_enabled = false WHERE id = %s""",
+               [session.user_id, body.reason.strip(), device_id])
+    end_commands(db, device_id)
+    db.execute("UPDATE mqtt_logins SET revoked_at = now() WHERE device_id = %(id)s AND revoked_at IS NULL", now)
+    db.execute("UPDATE collector_access SET revoked_at = now() WHERE gateway_device_id = %(id)s AND revoked_at IS NULL", now)
+    # Its place on the line, on the network and in the plans is free for another device.
+    for table, where in (("wired_devices", "device_id = %(id)s"), ("mqtt_children", "device_id = %(id)s"), ("mqtt_topics", "device_id = %(id)s"),
+                         ("lorawan_links", "device_id = %(id)s"), ("shared_readings", "source_id = %(id)s OR target_id = %(id)s"),
+                         ("programme_targets", "device_id = %(id)s")):
+        db.execute(f"DELETE FROM {table} WHERE {where}", now)
+    # Rules and plans for this device alone, and rules that look at it as a second condition, can never be right again.
+    for rule in db.execute("""UPDATE rules SET enabled = false WHERE device_id = %(id)s
+                                OR id IN (SELECT rule_id FROM rule_conditions WHERE device_id = %(id)s) RETURNING id""", now).fetchall():
+        reset_rule(db, session.tenant_id, rule["id"])
+    db.execute("UPDATE maintenance_plans SET enabled = false WHERE device_id = %(id)s", now)
+    for rule in db.execute("""SELECT rule_id AS id FROM alarms WHERE device_id = %(id)s AND status <> 'cleared'
+                              UNION SELECT rule_id FROM rule_states WHERE device_id = %(id)s""", now).fetchall():
+        reset_rule(db, session.tenant_id, rule["id"], device_id)
+    db.execute("UPDATE silences SET until = now(), ended_by = %s WHERE device_id = %s AND until > now()",
+               [session.user_id, device_id])
+    audit(db, session.tenant_id, session.user_id, "device.retire", device_id, {"external_id": row["external_id"], "reason": body.reason.strip()})
+    if definition["protocol"] == "lorawan":
+        with _network_errors():
+            network().remove(row["external_id"], not uses_join(definition))
+    return device(device_id, session, db)
+
+
+def end_commands(db, device_id) -> None:
+    db.execute("""UPDATE device_commands SET status = CASE status WHEN 'pending' THEN 'expired' ELSE 'failed' END,
+                    error = CASE status WHEN 'sent' THEN 'no_answer' END, finished_at = now()
+                  WHERE device_id = %s AND status IN ('pending','sent')""", [device_id])
 
 
 def insert_device(db, tenant_id, d: dict, profile: dict) -> dict:
@@ -563,8 +614,8 @@ def delete_asset(asset_id: UUID, session: Manager, db: Db):
 
 
 @router.get("/devices/{device_id}/raw-events")
-def raw_events(device_id: UUID, session: Current, db: Db, limit: int = 20):
-    owned(db, "devices", device_id, session.tenant_id)
+def raw_events(device_id: UUID, session: Technician, db: Db, limit: int = 20):
+    owned(db, "devices", device_id, session.tenant_id, past=True)
     return db.execute(
         """SELECT id, event_id, topic, payload, adapter_version, observed_at, received_at, status, error,
              duplicate_count FROM raw_events WHERE device_id = %s ORDER BY received_at DESC, id DESC LIMIT %s""",

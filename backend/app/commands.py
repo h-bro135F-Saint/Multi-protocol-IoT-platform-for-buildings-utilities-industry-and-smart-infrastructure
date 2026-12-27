@@ -53,7 +53,7 @@ def set_control(device_id: UUID, body: ControlIn, session: Admin, db: Db):
 
 @router.get("/devices/{device_id}/commands")
 def commands(device_id: UUID, session: Current, db: Db):
-    owned(db, "devices", device_id, session.tenant_id)
+    owned(db, "devices", device_id, session.tenant_id, past=True)
     return db.execute(COMMAND_SQL + " WHERE c.device_id = %s ORDER BY c.created_at DESC LIMIT 20",
                       [device_id]).fetchall()
 

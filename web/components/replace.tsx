@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Field, text, useSubmit } from "@/components/form";
 import { JoinFields } from "@/components/link";
 import { call } from "@/lib/api";
@@ -25,6 +26,26 @@ export function ReplacePanel({ device: d, onSaved }: { device: Device; onSaved: 
         {d.joins && <JoinFields />}
         <Field label={t.reason}><input name="reason" required minLength={3} maxLength={500} /></Field>
         <div className="wide row"><button className="primary" disabled={busy}>{t.replaceDevice}</button>{done && <span role="status">{t.replaced}</span>}{problem}</div>
+      </form>
+    </details>
+  );
+}
+
+/** The end of a device. Its history stays readable. */
+export function RetirePanel({ device: d, onSaved }: { device: Device; onSaved: () => Promise<void> }) {
+  const { t } = useI18n();
+  const [sure, setSure] = useState(false);
+  const { busy, onSubmit, problem } = useSubmit(async (form) => {
+    if (!sure) return setSure(true);
+    await call(`devices/${d.id}/retire`, { reason: text(form, "reason") });
+    await onSaved();
+  });
+  return (
+    <details className="panel"><summary>{t.account.retire}</summary>
+      <p>{t.account.retireIntro}</p>
+      <form className="form" onSubmit={onSubmit} onChange={() => setSure(false)}>
+        <Field label={t.reason}><input name="reason" required minLength={3} maxLength={500} /></Field>
+        <div className="wide row"><button className={sure ? "primary" : ""} disabled={busy}>{sure ? t.account.retireSure : t.account.retire}</button>{sure && <button type="button" className="plain" onClick={() => setSure(false)}>{t.cancel}</button>}{problem}</div>
       </form>
     </details>
   );

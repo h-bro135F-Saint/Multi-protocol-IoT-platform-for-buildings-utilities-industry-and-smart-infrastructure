@@ -13,6 +13,20 @@ class Settings(BaseSettings):
     jwt_secret: str = DEV_SECRET
     session_hours: int = 12
     demo_password: str = ""
+    # Shown in people's authenticator apps.
+    product_name: str = "IoT platform"
+    # Encrypts the secrets of two-step sign-in. Empty means JWT_SECRET does. Without the same key those people cannot sign in until two-step is switched off for them.
+    data_key: str = ""
+    # How many of our own servers pass requests on to the API, so that the caller's real address is known.
+    proxies: int = 0
+    # The people who run the platform hear about its own problems here. Empty means the problems are only logged.
+    operator_email: str = ""
+    # Raw messages older than this are deleted; the readings taken from them stay. 0 keeps them for ever.
+    raw_message_days: int = 0
+    # The same for the activity log.
+    audit_days: int = 0
+    # The operator is told when no backup has succeeded for this long. 0 means that no backups are expected.
+    backup_hours: int = 0
 
     mqtt_host: str = "localhost"
     mqtt_port: int = 1883
@@ -63,6 +77,8 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.environment != "development" and self.jwt_secret == DEV_SECRET:
             raise ValueError("Set your own JWT_SECRET outside development")
+        if self.environment != "development" and (self.demo_password or len(self.data_key) < 32):
+            raise ValueError("Outside development, DATA_KEY must be at least 32 characters and DEMO_PASSWORD empty")
         if self.smtp_password and self.smtp_security == "none":
             raise ValueError("SMTP_SECURITY must be starttls or tls when a password is used")
         return self

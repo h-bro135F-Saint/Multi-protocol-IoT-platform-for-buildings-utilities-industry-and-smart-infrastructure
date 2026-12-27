@@ -9,8 +9,9 @@ import { PROTOCOLS } from "@/lib/labels";
 import type { Device, Family, Me } from "@/lib/types";
 
 export default function DevicesPage() {
-  const { t, pick, time } = useI18n();
-  const devices = useApi<Device[]>("devices", ["telemetry"]);
+  const { t, pick, time, date } = useI18n();
+  const [retired, setRetired] = useState(false);
+  const devices = useApi<Device[]>(retired ? "devices?retired=true" : "devices", ["telemetry"]);
   const families = useApi<Family[]>("device-families");
   const me = useApi<Me>("auth/me").data;
   const [search, setSearch] = useState("");
@@ -41,20 +42,21 @@ export default function DevicesPage() {
           <option value="">{t.protocol}: {t.all}</option>
           {Object.entries(PROTOCOLS).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
-        <select aria-label={t.status} value={status} onChange={(e) => setStatus(e.target.value)}>
+        <select aria-label={t.status} value={retired ? "retired" : status} onChange={(e) => { setRetired(e.target.value === "retired"); setStatus(e.target.value === "retired" ? "" : e.target.value); }}>
           <option value="">{t.status}: {t.all}</option>
           <option value="online">{t.online}</option>
           <option value="offline">{t.offline}</option>
+          <option value="retired">{t.account.outOfService}</option>
         </select>
       </div>
       <section className="panel">
-        {!shown.length ? <p>{t.noMatches}</p> : (
+        {!shown.length ? <p>{retired && !devices.data.length ? t.account.noneRetired : t.noMatches}</p> : (
           <div className="scroll"><table>
             <thead><tr>{[t.device, t.status, t.lastSeen, t.asset, t.model, t.protocol].map((h) => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>{shown.map((d) => (
               <tr key={d.id}>
                 <td><Link href={`/devices/${d.id}`}>{pick(d, "name")}</Link><div className="soft small"><bdi>{d.external_id}</bdi></div></td>
-                <td><Status tone={d.online ? "good" : "off"}>{d.online ? t.online : t.offline}</Status></td>
+                <td><Status tone={d.online && !d.retired_at ? "good" : "off"}>{d.retired_at ? t.account.retiredOn(date(d.retired_at, d.timezone)) : d.online ? t.online : t.offline}</Status></td>
                 <td className="num"><bdi>{d.last_seen_at ? time(d.last_seen_at, d.timezone) : t.never}</bdi></td>
                 <td>{pick(d, "asset")}</td>
                 <td>{pick(d, "model")}</td>

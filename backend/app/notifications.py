@@ -19,7 +19,7 @@ from py_vapid import Vapid02
 from pydantic import BaseModel, Field
 from pywebpush import WebPusher
 
-from app.auth import Current, Db
+from app.auth import Current, Db, Known
 from app.config import settings
 from app.db import audit
 from app.notices import tell
@@ -121,12 +121,13 @@ def _known_service(endpoint: str) -> bool:
 
 
 @router.post("/phones", status_code=204)
-def add_phone(body: Subscription, session: Current, db: Db):
+def add_phone(body: Subscription, session: Known, db: Db):
     if not _public_key():
         raise HTTPException(409, "Notifications to phones are not set up on this server")
     if not _known_service(body.endpoint):
         raise HTTPException(422, "This browser's message service is not supported")
-    # One browser belongs to whoever signed in last on it.
+    # One browser belongs to whoever signed in last on it, also when that was someone of another customer. That is why this
+    # runs without the one-customer role.
     db.execute("""INSERT INTO push_subscriptions (user_id, tenant_id, endpoint, p256dh, auth) VALUES (%s,%s,%s,%s,%s)
                   ON CONFLICT (endpoint) DO UPDATE SET user_id = excluded.user_id, tenant_id = excluded.tenant_id,
                     p256dh = excluded.p256dh, auth = excluded.auth, created_at = now()""",

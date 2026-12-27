@@ -1,4 +1,4 @@
-# Architecture, as built up to phase 9
+# Architecture, as built up to phase 10
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
@@ -60,8 +60,8 @@ Every query in the API filters by the customer in the signed session. Composite 
 itself refuse a row that links two customers. `tests/test_api.py` tries to read and change another customer's data
 through each API group, and checks that every route needs a session.
 
-Still to do before real customers: PostgreSQL row-level security as a second layer, as the plan says; TLS on HTTP;
-limits on login attempts; password change and MFA.
+As a second layer the API works as the database role `iot_api`, which sees only the rows of the customer in the session (PostgreSQL
+row-level security). The worker serves all customers and is not limited this way. See [security](security.md).
 
 ## Choices that differ from the plan
 

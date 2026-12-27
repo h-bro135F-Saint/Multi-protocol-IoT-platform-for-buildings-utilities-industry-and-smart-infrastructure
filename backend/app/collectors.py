@@ -202,7 +202,7 @@ CHECK_SQL = """SELECT c.id, c.created_at, c.finished_at, c.status, c.error, c.de
 
 @router.get("/devices/{device_id}/checks")
 def checks(device_id: UUID, session: Current, db: Db):
-    owned(db, "devices", device_id, session.tenant_id)
+    owned(db, "devices", device_id, session.tenant_id, past=True)
     return db.execute(CHECK_SQL + " WHERE c.device_id = %s ORDER BY c.created_at DESC LIMIT 10", [device_id]).fetchall()
 
 

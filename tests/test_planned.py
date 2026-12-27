@@ -201,7 +201,7 @@ def test_changing_the_calendar_does_not_repeat_what_was_made(db, client, login):
     make_planned_jobs(db, local(1))
     from app.auth import Session
     from app.maintenance import PlanIn, _save
-    session = Session(user_id=str(db.execute("SELECT id FROM users LIMIT 1").fetchone()["id"]), tenant_id=str(p["tenant_id"]), role="admin")
+    session = Session(id="", user_id=str(db.execute("SELECT id FROM users LIMIT 1").fetchone()["id"]), tenant_id=str(p["tenant_id"]), role="admin")
     p = db.execute("SELECT * FROM maintenance_plans WHERE id = %s", [p["id"]]).fetchone()
     body = {"title_en": "x", "title_ar": "x", "asset_id": p["asset_id"], "unit": "month", "first_due": p["first_due"]}
     assert _save(db, session, PlanIn(**body, every=1), p)["next_due"] == date(2026, 4, 13)

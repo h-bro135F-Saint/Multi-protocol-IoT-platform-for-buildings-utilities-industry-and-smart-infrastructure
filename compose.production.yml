@@ -1,0 +1,84 @@
+# Added to docker-compose.yml on a real server. infrastructure/production/make-env.sh writes a .env that uses both.
+# See docs/deployment.md.
+
+x-logs: &logs
+  logging: {driver: json-file, options: {max-size: 20m, max-file: "5"}}
+
+x-hard: &hard
+  <<: *logs
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+
+services:
+  # The only way in for people. It gets and renews its certificate by itself.
+  proxy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    <<: *hard
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      SITE_HOST: ${SITE_HOST:?set the public name of this server}
+      OPERATOR_EMAIL: ${OPERATOR_EMAIL:?set the address of the person who runs this server}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["./infrastructure/production/Caddyfile:/etc/caddy/Caddyfile:ro", "proxy-data:/data", "proxy-config:/config"]
+    depends_on:
+      api: {condition: service_healthy}
+      web: {condition: service_started}
+
+  db: {<<: *logs, ports: !reset []}
+  redis: {<<: *logs}
+  chirpstack: {<<: *logs}
+  mqtt:
+    <<: *logs
+    ports: !override ["${COLLECTOR_BIND:-0.0.0.0}:8883:8883", "${DEVICE_BIND:-0.0.0.0}:8884:8884"]
+  api: {<<: *hard, ports: !reset []}
+  worker: {<<: *hard}
+  web: {<<: *hard, ports: !reset []}
+
+  backup:
+    <<: *logs
+    build: infrastructure/backup
+    image: iot-platform-backup
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    environment: &backup-env
+      PGHOST: db
+      PGUSER: iot
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      CHIRPSTACK_DB_PASSWORD: ${CHIRPSTACK_DB_PASSWORD}
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:?set the public key that backups are encrypted to}
+      BACKUP_AT: ${BACKUP_AT:-02:00}
+      BACKUP_ZONE: ${BACKUP_ZONE:-Asia/Riyadh}
+    volumes:
+      - ${BACKUP_FOLDER:?set the folder for backups}:/backups
+      - backup-work:/work
+      - collector-ca:/files/collector-ca:ro
+      - push-keys:/files/push-keys:ro
+      - chirpstack-keys:/files/chirpstack-keys:ro
+      - ./.env:/files/env:ro
+    depends_on:
+      setup: {condition: service_completed_successfully}
+
+  # Used by hand only: docker compose run --rm -v /path/to/private-key:/key:ro restore restore /backups/FILE
+  restore:
+    <<: *logs
+    image: iot-platform-backup
+    profiles: [restore]
+    environment: *backup-env
+    volumes:
+      - ${BACKUP_FOLDER}:/backups:ro
+      - backup-work:/work
+      - collector-ca:/files/collector-ca
+      - push-keys:/files/push-keys
+      - chirpstack-keys:/files/chirpstack-keys
+    depends_on:
+      db: {condition: service_healthy}
+
+  # Only for the demonstration.
+  mailbox: {profiles: [demo]}
+  simulator: {profiles: [demo]}
+  collector: {profiles: [demo]}
+
+volumes: {proxy-data: {}, proxy-config: {}, backup-work: {}}

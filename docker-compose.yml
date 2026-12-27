@@ -9,6 +9,13 @@ x-backend-env: &backend-env
   DATABASE_URL: postgresql://iot:${POSTGRES_PASSWORD:?copy .env.example to .env}@db:5432/iot
   JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env}
   DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  DATA_KEY: ${DATA_KEY:-}
+  PROXIES: ${PROXIES:-0}
+  OPERATOR_EMAIL: ${OPERATOR_EMAIL:-}
+  RAW_MESSAGE_DAYS: ${RAW_MESSAGE_DAYS:-0}
+  AUDIT_DAYS: ${AUDIT_DAYS:-0}
+  BACKUP_HOURS: ${BACKUP_HOURS:-0}
   CHIRPSTACK_URL: chirpstack:8080
   CHIRPSTACK_KEY_FILE: /keys/platform
   CA_FOLDER: /ca
@@ -17,9 +24,9 @@ x-backend-env: &backend-env
   DEVICE_PORT: "8884"
   PUSH_FOLDER: /push
   PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
-  SMTP_HOST: ${SMTP_HOST:-mailbox}
-  SMTP_PORT: ${SMTP_PORT:-1025}
-  SMTP_SECURITY: ${SMTP_SECURITY:-none}
+  SMTP_HOST: ${SMTP_HOST-mailbox}
+  SMTP_PORT: ${SMTP_PORT-1025}
+  SMTP_SECURITY: ${SMTP_SECURITY-none}
   SMTP_USERNAME: ${SMTP_USERNAME:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   MAIL_FROM: ${MAIL_FROM:-alerts@platform.example}
@@ -235,6 +242,7 @@ services:
       provision: {condition: service_completed_successfully}
 
   web:
+    image: iot-platform-web
     build:
       context: web
       args: {API_URL: "http://api:8000"}

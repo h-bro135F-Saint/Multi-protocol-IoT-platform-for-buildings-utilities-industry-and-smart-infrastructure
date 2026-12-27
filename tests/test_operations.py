@@ -38,7 +38,8 @@ def drain(db, at, start=0, seconds=80, percent=15):
 
 
 def low_rule(db):
-    return db.execute("SELECT * FROM rules WHERE name_en = 'Low tank level'").fetchone()
+    return db.execute("""SELECT r.* FROM rules r JOIN tenants t ON t.id = r.tenant_id
+                         WHERE t.slug = 'demo' AND r.name_en = 'Low tank level'""").fetchone()
 
 
 # Rules ----------------------------------------------------------------------------------------------------------------

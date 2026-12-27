@@ -94,7 +94,7 @@ def site_devices(db, tenant_id, site_id, metrics=None) -> list[dict]:
     """Devices of the site, or only those that ever reported one of the metrics."""
     return db.execute(
         """SELECT d.id, d.name_en, d.name_ar, a.name_en AS place_en, a.name_ar AS place_ar, d.asset_id, d.expected_interval_s,
-             d.created_at, d.in_site_total, d.model_key
+             d.created_at, d.retired_at, d.in_site_total, d.model_key
            FROM devices d LEFT JOIN assets a ON a.id = d.asset_id
            WHERE d.tenant_id = %(t)s AND d.site_id = %(s)s AND (%(m)s::text[] IS NULL OR EXISTS (
              SELECT 1 FROM latest_device_state l WHERE l.device_id = d.id AND l.metric = ANY(%(m)s)))
@@ -453,7 +453,7 @@ def operations(db, tenant_id, site: dict, span: Span) -> dict:
              AND hour >= %(a)s AND hour < %(b)s GROUP BY device_id, metric, channel) x GROUP BY device_id""", args)}
     data_rows = []
     for d in devices:
-        expected = (span.until - max(span.start, d["created_at"])).total_seconds() / d["expected_interval_s"]
+        expected = (min(span.until, d["retired_at"] or span.until) - max(span.start, d["created_at"])).total_seconds() / d["expected_interval_s"]
         if expected >= 1:
             data_rows.append(who(d) | {"complete": min(100.0, float(got.get(d["id"], 0)) / expected * 100)})
     data_rows.sort(key=lambda r: r["complete"])
@@ -692,7 +692,7 @@ class InTotal(BaseModel):
 
 @router.put("/meters/{device_id}", status_code=204)
 def count_meter(device_id: UUID, body: InTotal, session: Manager, db: Db):
-    owned(db, "devices", device_id, session.tenant_id)
+    owned(db, "devices", device_id, session.tenant_id, past=True)
     db.execute("UPDATE devices SET in_site_total = %s WHERE id = %s", [body.counts, device_id])
     audit(db, session.tenant_id, session.user_id, "device.in_site_total", device_id, {"counts": body.counts})
 

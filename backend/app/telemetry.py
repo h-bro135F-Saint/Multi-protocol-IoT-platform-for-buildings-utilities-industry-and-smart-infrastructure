@@ -18,7 +18,7 @@ def overview(session: Current, db: Db):
         "devices": db.execute(
             """SELECT count(*) AS total, count(*) FILTER (WHERE last_seen_at > now()
                  - make_interval(secs => 3 * expected_interval_s)) AS online
-               FROM devices WHERE tenant_id = %(tenant)s""", t).fetchone(),
+               FROM devices WHERE tenant_id = %(tenant)s AND retired_at IS NULL""", t).fetchone(),
         "alarms": db.execute(
             """SELECT count(*) AS open, count(*) FILTER (WHERE severity = 'critical') AS critical
                FROM alarms WHERE tenant_id = %(tenant)s AND status <> 'cleared'""", t).fetchone(),
@@ -39,7 +39,9 @@ def overview(session: Current, db: Db):
 
 @router.get("/telemetry/latest")
 def latest(session: Current, db: Db):
-    return db.execute("SELECT * FROM latest_device_state WHERE tenant_id = %s ORDER BY device_id, metric, channel",
+    return db.execute("""SELECT * FROM latest_device_state l WHERE tenant_id = %s AND NOT EXISTS (
+                           SELECT 1 FROM devices d WHERE d.id = l.device_id AND d.retired_at IS NOT NULL)
+                         ORDER BY device_id, metric, channel""",
                       [session.tenant_id]).fetchall()
 
 
@@ -48,7 +50,7 @@ def query(device_id: UUID, metric: str, session: Current, db: Db, start: AwareDa
           end: AwareDatetime | None = None, hours: float = 24, max_points: int = 200):
     """Averages per time bucket, good readings only. Without a start, covers the last
     `hours`. A bucket with no readings has null, never zero."""
-    device = owned(db, "devices", device_id, session.tenant_id)
+    device = owned(db, "devices", device_id, session.tenant_id, past=True)
     end = end or datetime.now(UTC)
     if not 0 < hours <= 366 * 24:
         raise HTTPException(422, "Choose a range between one second and one year")

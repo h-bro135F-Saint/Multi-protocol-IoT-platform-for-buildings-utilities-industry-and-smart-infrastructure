@@ -11,7 +11,7 @@ from connectors.parse import LinkEvent
 
 def handle(conn: Connection, event: LinkEvent) -> bool:
     """False when no registered device has this identifier. A repeated event changes nothing."""
-    device = conn.execute("SELECT id, tenant_id FROM devices WHERE external_id = %s FOR UPDATE",
+    device = conn.execute("SELECT id, tenant_id FROM devices WHERE external_id = %s AND retired_at IS NULL FOR UPDATE",
                           [event.external_id]).fetchone()
     if not device:
         return False

@@ -4,10 +4,12 @@ import logging
 from contextlib import asynccontextmanager
 
 import psycopg
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from psycopg_pool import PoolTimeout
 
 from app import (
+    accounts,
     auth,
     collection,
     collectors,
@@ -23,7 +25,7 @@ from app import (
     reports,
     telemetry,
 )
-from app.auth import current
+from app.auth import signed_in
 from app.config import settings
 from app.db import make_pool
 
@@ -63,6 +65,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="IoT platform", version="0.1.0", lifespan=lifespan)
 api = APIRouter(prefix="/api/v1")
+for router in (accounts.mine, accounts.people):
+    api.include_router(router)
 for module in (auth, devices, commands, collectors, external, telemetry, operations, jobs, notifications, reports, report_mail, programmes,
                collection, maintenance):
     api.include_router(module.router)
@@ -73,7 +77,7 @@ async def stream(request: Request):
     """Server-sent events saying what changed, at most one per second. Data is fetched through the normal API."""
     def check():
         with app.state.pool.connection() as conn:
-            return current(request, conn)
+            return signed_in(request, conn)
     session = await asyncio.to_thread(check)
 
     async def events():
@@ -82,8 +86,16 @@ async def stream(request: Request):
         app.state.streams[key] = entry
         try:
             yield "retry: 3000\n\n"
-            idle = 0
+            idle = checked = 0
             while True:
+                checked += 1
+                if checked % 30 == 0:  # someone may have signed out or lost access since
+                    try:
+                        await asyncio.to_thread(check)
+                    except HTTPException:
+                        return
+                    except (psycopg.OperationalError, PoolTimeout):
+                        pass
                 if entry[1]:
                     kinds = sorted(entry[1])
                     entry[1].clear()
@@ -110,5 +122,17 @@ def health(request: Request):
         with request.app.state.pool.connection(timeout=2) as conn:
             beat = conn.execute("SELECT beat_at, broker_connected FROM worker_heartbeat WHERE name = 'ingest'").fetchone()
         return {"status": "ok", "database": "ok", "ingest_worker": beat}
-    except psycopg.OperationalError:
+    except (psycopg.OperationalError, PoolTimeout):
         return JSONResponse({"status": "unavailable", "database": "unreachable"}, 503)
+
+
+@app.get("/status", tags=["health"])
+def status(request: Request):
+    """For a monitor outside. 200 while readings are taken in and nothing is wrong, otherwise 503. Says no more than that."""
+    try:
+        with request.app.state.pool.connection(timeout=2) as conn:
+            well = conn.execute("""SELECT EXISTS (SELECT 1 FROM worker_heartbeat WHERE name = 'ingest' AND beat_at > now() - interval '2 minutes')
+                                     AND NOT EXISTS (SELECT 1 FROM system_problems WHERE since < now() - interval '3 minutes') AS ok""").fetchone()["ok"]
+    except (psycopg.OperationalError, PoolTimeout):
+        well = False
+    return JSONResponse({"status": "ok" if well else "problem"}, 200 if well else 503)

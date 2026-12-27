@@ -11,7 +11,7 @@ dependencies = [
   "pydantic-settings",
   "pyjwt",
   "argon2-cffi",
-  "paho-mqtt>=2.1",
+  "paho-mqtt>=2.2.0",
   "pyyaml",
   "chirpstack-api>=4.20.2",
   "cryptography>=51.0.1",

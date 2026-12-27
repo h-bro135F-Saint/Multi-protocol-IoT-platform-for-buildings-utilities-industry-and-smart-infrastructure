@@ -17,7 +17,7 @@ Open [github.com/codespaces](https://github.com/codespaces), press the three dot
 Next time, open it from the same page. It starts in about AGAIN and still has your data.
 
 It also stops by itself when nothing has happened **in the editor** for 30 minutes. Clicking in the platform does not count. For a longer demonstration, raise the time to at most 4 hours at
-[github.com/settings/codespaces](https://github.com/settings/codespaces) before you start.
+[github.com/settings/codespaces](https://github.com/settings/codespaces). That counts for codespaces made afterwards.
 
 ## What is free
 

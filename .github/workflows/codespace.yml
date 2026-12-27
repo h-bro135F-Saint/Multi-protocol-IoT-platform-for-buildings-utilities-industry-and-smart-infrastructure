@@ -12,6 +12,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Make room, because GitHub's standard image is large. In a real codespace it is there already.
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          docker image prune -af > /dev/null
+          df -h /
       - name: Make the container on GitHub's standard image
         run: |
           grep -v '^ *//' .devcontainer/devcontainer.json | jq '. + {image: "mcr.microsoft.com/devcontainers/universal:latest"} | del(.hostRequirements, .postAttachCommand)' > "$RUNNER_TEMP/devcontainer.json"
@@ -22,7 +27,7 @@ jobs:
           export TIMEFORMAT='took %0R seconds'
           time run env CODESPACE_NAME=check bash .devcontainer/start.sh | tee /tmp/said
           grep -q 'https://check-3000.app.github.dev' /tmp/said
-          run bash -c 'free -m; docker system df; docker stats --no-stream; curl -sf http://localhost:3000/login > /dev/null'
+          run bash -c 'free -m; df -h /; du -sh --exclude=node_modules .; docker system df; docker stats --no-stream; curl -sf http://localhost:3000/login > /dev/null'
           run curl -sf http://localhost:8000/api/v1/auth/login -H 'content-type: application/json' \
             -d '{"email":"admin@demo.example","password":"demo-password"}' -o /dev/null
           box=$(docker ps -q | head -1); docker stop -t 30 "$box" > /dev/null; docker start "$box" > /dev/null

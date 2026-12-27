@@ -46,22 +46,23 @@ def acknowledge_alarm(conn: Connection, tenant_id, user_id, alarm_id) -> bool:
 
 def create_job(conn: Connection, tenant_id, *, title: tuple[str, str], priority: str, at: datetime, asset_id=None,
                device_id=None, rule_id=None, channel="", assignee_id=None, checklist=(), photo_required=False,
-               created_by=None):
-    """checklist: steps as {"en", "ar"}. A technician who has left since the rule was written is not assigned."""
+               created_by=None, site_id=None, plan_id=None, planned_for=None, not_before: datetime | None = None):
+    """checklist: steps as {"en", "ar"}, and "asset_id" for a step that is at another place. A technician who has left since
+    the rule was written is not assigned. not_before: a planned day that the deadline waits for."""
     number = conn.execute("UPDATE tenants SET last_work_order = last_work_order + 1 WHERE id = %s RETURNING last_work_order",
                           [tenant_id]).fetchone()["last_work_order"]
     name = technician_name(conn, tenant_id, assignee_id)
     target = targets(conn, tenant_id)[priority]
     job = conn.execute(
         """INSERT INTO work_orders (tenant_id, number, title_en, title_ar, asset_id, device_id, rule_id, channel, priority,
-             created_at, created_by, assignee_id, photo_required, respond_by, resolve_by)
-           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+             created_at, created_by, assignee_id, photo_required, site_id, plan_id, planned_for, respond_by, resolve_by)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
         [tenant_id, number, *title, asset_id, device_id, rule_id, channel, priority, at, created_by,
-         assignee_id if name else None, photo_required, at + timedelta(seconds=target["respond_s"]),
-         at + timedelta(seconds=target["resolve_s"])]).fetchone()["id"]
+         assignee_id if name else None, photo_required, site_id, plan_id, planned_for, at + timedelta(seconds=target["respond_s"]),
+         max(at + timedelta(seconds=target["resolve_s"]), not_before or at)]).fetchone()["id"]
     for position, step in enumerate(checklist):
-        conn.execute("INSERT INTO work_order_checks (tenant_id, work_order_id, position, text_en, text_ar) VALUES (%s,%s,%s,%s,%s)",
-                     [tenant_id, job, position, step["en"], step["ar"]])
+        conn.execute("INSERT INTO work_order_checks (tenant_id, work_order_id, position, text_en, text_ar, asset_id) VALUES (%s,%s,%s,%s,%s,%s)",
+                     [tenant_id, job, position, step["en"], step["ar"], step.get("asset_id")])
     if name:
         add_note(conn, tenant_id, job, created_by, "assignment", name, at)
         tell(conn, tenant_id, "job_assigned", SEVERITY[priority], title, people=[assignee_id], work_order_id=job)

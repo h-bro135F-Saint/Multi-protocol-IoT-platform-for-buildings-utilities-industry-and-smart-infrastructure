@@ -9,6 +9,8 @@ import { forgetMe, useMe } from "@/lib/me";
 import { forget, unsent } from "@/lib/phone";
 import { switchOff } from "@/lib/push";
 
+const PLANNING = ["/maintenance", "/programmes", "/collection"];
+
 export default function Shell({ children }: { children: React.ReactNode }) {
   const { t, lang, pick } = useI18n();
   const path = usePathname();
@@ -19,9 +21,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const links = [
     ...(technician ? [["/jobs", t.nav.jobs]] : []),
     ["/", t.nav.overview], ["/devices", t.nav.devices], ["/assets", t.nav.assets], ["/alarms", t.nav.alarms],
-    ...(technician ? [] : [["/rules", t.nav.rules]]), ["/work-orders", t.nav.workOrders], ...(technician ? [] : [["/catalogue", t.nav.catalogue]]),
+    ...(technician ? [] : [["/rules", t.nav.rules]]), ["/work-orders", t.nav.workOrders],
+    ...(technician ? [] : [["/maintenance", t.planning.title], ["/reports", t.reports.title], ["/catalogue", t.nav.catalogue]]),
   ];
-  const current = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  const current = (href: string) => (href === "/" ? path === "/" : href === "/maintenance" ? PLANNING.some((p) => path.startsWith(p)) : path.startsWith(href));
 
   useEffect(() => {
     if (!("serviceWorker" in navigator) || process.env.NODE_ENV !== "production") return;

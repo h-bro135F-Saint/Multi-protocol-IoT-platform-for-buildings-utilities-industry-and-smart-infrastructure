@@ -135,6 +135,12 @@ FLEET = [
          points=[dict(ref="analog-output,1", label="EF1-SPD", metric="output_level_pct")]),
     dict(external_id="a84041000181c01a", model_key="streetlight_single_pole", asset="gate", via=GATEWAY,
          name_en="Main gate light", name_ar="إنارة البوابة الرئيسية", install={}),
+    # Bins that fill at the same speed but were emptied at different times, for planning a collection round.
+    *(dict(external_id=f"a84041000181c0{n}", model_key="waste_level", asset=asset, via=GATEWAY, phase_h=hours,
+           name_en=f"{en} sensor", name_ar=f"حساس {ar}", install={"empty_distance_m": 1.5, "full_distance_m": 0.2})
+      for n, asset, hours, en, ar in (("1e", "bin_north", 8, "North gate bin", "حاوية البوابة الشمالية"),
+                                      ("1f", "bin_market", 15, "Market bin", "حاوية السوق"),
+                                      ("20", "bin_park", 28, "Park bin", "حاوية الحديقة العامة"))),
     dict(external_id="a84041000181c01b", model_key="waste_weight", asset="bin", via=GATEWAY,
          name_en="Loading bay bin scale", name_ar="ميزان حاوية منطقة التحميل", install={}),
     dict(external_id="a84041000181c01c", model_key="waste_proxy", asset="bin", via=GATEWAY,

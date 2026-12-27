@@ -31,9 +31,23 @@ ASSETS = {
     "office": ("room", "Open office", "المكتب المفتوح"), "gate": ("streetlight", "Main gate pole", "عمود البوابة الرئيسية"),
     "truck": ("vehicle", "Collection truck 1", "شاحنة الجمع 1"),
     "bin": ("bin", "Loading bay bin", "حاوية منطقة التحميل"),
+    "bin_north": ("bin", "North gate bin", "حاوية البوابة الشمالية"), "bin_market": ("bin", "Market bin", "حاوية السوق"),
+    "bin_park": ("bin", "Park bin", "حاوية الحديقة العامة"),
 }
+# Invented places near the middle of Riyadh, for the collection round.
+PLACES = {"bin": (24.7115, 46.6741), "bin_north": (24.7263, 46.6829), "bin_market": (24.7032, 46.6915), "bin_park": (24.7189, 46.6588)}
 TANK_STEPS = [{"en": "Check the inlet valve", "ar": "افحص صمام الدخول"},
               {"en": "Compare the level with the tank's own gauge", "ar": "قارن المستوى بمؤشر الخزان نفسه"}]
+EVERY_DAY = [1, 2, 3, 4, 5, 6, 7]
+EVENING = [{"days": EVERY_DAY, "at": None, "sun": "sunset", "offset_min": 0, "value": 100},
+           {"days": EVERY_DAY, "at": "00:00:00", "sun": None, "offset_min": 0, "value": 60},
+           {"days": EVERY_DAY, "at": None, "sun": "sunrise", "offset_min": 0, "value": 0}]
+PLANS = [
+    ("Change the air filter", "تبديل فلتر الهواء", "ahu", 3, "month", 5,
+     [{"en": "Switch the unit off", "ar": "أوقف الوحدة"}, {"en": "Change the filter", "ar": "بدّل الفلتر"},
+      {"en": "Note the filter pressure after starting", "ar": "سجّل ضغط الفلتر بعد التشغيل"}]),
+    ("Clean the water tank", "تنظيف خزان المياه", "tank", 6, "month", 40, []),
+]
 USERS = [("admin", "Demo admin"), ("operator", "Demo operator"), ("technician", "Demo technician"),
          ("viewer", "Demo viewer")]
 
@@ -96,6 +110,8 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
     for name, source, metric in SHARED if fleet is FLEET else ():
         db.execute("INSERT INTO shared_readings (tenant_id, target_id, source_id, metric, topic) VALUES (%s,%s,%s,%s,%s)",
                    [tid, wanted, devices[source], metric, name])
+    if fleet is FLEET:
+        planned_work(db, tid, sid, assets, devices)
     # The plan's example waits five minutes; the demo waits one so the alarm is seen sooner.
     db.execute(
         """INSERT INTO rules (tenant_id, name_en, name_ar, kind, asset_id, metric, comparator, threshold,
@@ -111,7 +127,30 @@ def tenant(db, slug, en, ar, site_en, site_ar, fleet, users) -> bool:
         if role == "technician":
             db.execute("""UPDATE rules SET assignee_id = %s, photo_required = true, escalate_after_s = 300, checklist = %s
                           WHERE tenant_id = %s AND asset_id = %s""", [uid, Jsonb(TANK_STEPS), tid, assets["tank"]])
+            db.execute("UPDATE maintenance_plans SET assignee_id = %s WHERE tenant_id = %s", [uid, tid])
+        if role == "admin" and fleet is FLEET:
+            db.execute("""INSERT INTO programmes (tenant_id, site_id, name_en, name_ar, kind, steps, saved_by)
+                          VALUES (%s,%s,'Outdoor lighting','الإنارة الخارجية','dimming',%s,%s)""", [tid, sid, Jsonb(EVENING), uid])
+            for device, channel in (("a84041000181c004", "1"), ("a84041000181c004", "2"), ("a84041000181c01a", "")):
+                db.execute("""INSERT INTO programme_targets (tenant_id, programme_id, device_id, channel, kind)
+                              SELECT %s, id, %s, %s, kind FROM programmes WHERE tenant_id = %s""", [tid, devices[device], channel, tid])
     return True
+
+
+def planned_work(db, tid, sid, assets, devices) -> None:
+    """Examples for the reports and plans. The prices are invented, not a utility's tariff."""
+    db.execute("UPDATE sites SET latitude = 24.7136, longitude = 46.6753 WHERE id = %s", [sid])
+    for asset, place in PLACES.items():
+        db.execute("UPDATE assets SET latitude = %s, longitude = %s WHERE id = %s", [*place, assets[asset]])
+    db.execute("""INSERT INTO prices (tenant_id, site_id, utility, valid_from, price, step_above, step_price) VALUES
+                  (%(t)s, %(s)s, 'electricity', '2025-01-01', 0.20, 6000, 0.30), (%(t)s, %(s)s, 'water', '2025-01-01', 6, NULL, NULL)""",
+               {"t": tid, "s": sid})
+    # The kiosk is fed from the main panel, so its energy is already in the main panel's.
+    db.execute("UPDATE devices SET in_site_total = false WHERE id = %s", [devices["meter-kiosk-01"]])
+    for title, title_ar, asset, every, unit, due, steps in PLANS:
+        db.execute("""INSERT INTO maintenance_plans (tenant_id, title_en, title_ar, asset_id, every, unit, first_due, next_due, lead_days,
+                        priority, checklist) VALUES (%s,%s,%s,%s,%s,%s, current_date + %s, current_date + %s, 7, 'medium', %s)""",
+                   [tid, title, title_ar, assets[asset], every, unit, due, due, Jsonb(steps)])
 
 
 def history(db, fleet, gateway: str) -> None:

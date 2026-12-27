@@ -25,15 +25,16 @@ SELECT w.*, u.name AS assignee, cu.name AS created_by_name, a.name_en AS asset_e
   d.name_ar AS device_ar, s.timezone, s.name_en AS site_en, s.name_ar AS site_ar,
   coalesce((SELECT jsonb_agg(jsonb_build_object('opened_at', al.opened_at, 'cleared_at', al.cleared_at) ORDER BY al.opened_at)
       FROM alarms al WHERE al.work_order_id = w.id), '[]') AS alarms,
-  coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'text_en', c.text_en, 'text_ar', c.text_ar, 'done', c.done_at IS NOT NULL)
-      ORDER BY c.position) FROM work_order_checks c WHERE c.work_order_id = w.id), '[]') AS checks,
+  coalesce((SELECT jsonb_agg(jsonb_build_object('id', c.id, 'text_en', c.text_en, 'text_ar', c.text_ar, 'done', c.done_at IS NOT NULL,
+      'latitude', ca.latitude, 'longitude', ca.longitude) ORDER BY c.position) FROM work_order_checks c
+      LEFT JOIN assets ca ON ca.id = c.asset_id WHERE c.work_order_id = w.id), '[]') AS checks,
   coalesce((SELECT jsonb_agg(jsonb_build_object('id', p.id, 'kind', p.kind, 'taken_at', p.taken_at) ORDER BY p.taken_at)
       FROM work_order_attachments p WHERE p.work_order_id = w.id), '[]') AS attachments,
   coalesce((SELECT jsonb_agg(jsonb_build_object('id', n.id, 'kind', n.kind, 'body', n.body, 'author', nu.name, 'done_at', n.done_at,
       'created_at', n.created_at) ORDER BY n.done_at, n.id) FROM work_order_notes n LEFT JOIN users nu ON nu.id = n.author_id
       WHERE n.work_order_id = w.id), '[]') AS notes
 FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id LEFT JOIN users cu ON cu.id = w.created_by
-LEFT JOIN assets a ON a.id = w.asset_id LEFT JOIN devices d ON d.id = w.device_id LEFT JOIN sites s ON s.id = coalesce(d.site_id, a.site_id)
+LEFT JOIN assets a ON a.id = w.asset_id LEFT JOIN devices d ON d.id = w.device_id LEFT JOIN sites s ON s.id = coalesce(w.site_id, d.site_id, a.site_id)
 WHERE w.tenant_id = %(tenant)s"""
 
 

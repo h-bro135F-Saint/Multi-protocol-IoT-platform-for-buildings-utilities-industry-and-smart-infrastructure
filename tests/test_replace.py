@@ -32,7 +32,7 @@ def conn(database):
         before = c.execute(f"SELECT id, {', '.join(kept)} FROM devices").fetchall()
         logins = c.execute("SELECT username FROM mqtt_logins WHERE revoked_at IS NULL").fetchall()
         yield c
-        c.execute("TRUNCATE device_replacements, device_commands, lorawan_links, latest_device_state, telemetry_readings, raw_events, "
+        c.execute("TRUNCATE device_replacements, programme_targets, device_commands, lorawan_links, latest_device_state, telemetry_readings, raw_events, "
                   "quarantined_messages")
         for d in before:
             c.execute(f"UPDATE devices SET {', '.join(f'{k} = %s' for k in kept)} WHERE id = %s", [*(d[k] for k in kept), d["id"]])

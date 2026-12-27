@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Duration, Field, Names, readDuration, text, useSubmit } from "@/components/form";
+import { Duration, Field, Names, readDuration, Steps, text, useSubmit, Week, WEEK } from "@/components/form";
 import { Pending, Severity } from "@/components/ui";
 import { call, useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -10,7 +10,6 @@ import type { Asset, Device, Me, MetricSpec, Rule } from "@/lib/types";
 type Person = { id: string; name: string };
 
 type Extra = { device_id: string; metric: string; comparator: "lt" | "gt"; limit: string; clear: string };
-const WEEK = [7, 1, 2, 3, 4, 5, 6]; // Sunday first, as in Saudi Arabia
 type Metrics = Record<string, MetricSpec>;
 /** On/off readings are 0 or 1, so a limit of one half between them separates the two states. */
 const isSwitch = (spec?: MetricSpec) => !!spec?.states && Object.keys(spec.states).length === 2;
@@ -198,7 +197,7 @@ function RuleForm({ rule, assets, devices, metrics, people, onDone }: {
       </Field>
       <fieldset className="form">
         <legend>{t.whenActive}</legend>
-        <div className="wide row" role="group" aria-label={t.whenActive}>{WEEK.map((d) => <label key={d} className="row tight"><input type="checkbox" checked={days.includes(d)} onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} />{t.days[d - 1]}</label>)}</div>
+        <Week label={t.whenActive} days={days} change={setDays} />
         <label className="wide row"><input type="checkbox" checked={hours} onChange={(e) => setHours(e.target.checked)} />{t.onlyHours}</label>
         {hours && <><Field label={t.from}><input type="time" name="from" required defaultValue={rule?.active_from?.slice(0, 5) ?? "08:00"} dir="ltr" /></Field>
           <Field label={t.to} hint={t.hoursHint}><input type="time" name="to" required defaultValue={rule?.active_to?.slice(0, 5) ?? "17:00"} dir="ltr" /></Field></>}
@@ -211,13 +210,7 @@ function RuleForm({ rule, assets, devices, metrics, people, onDone }: {
         {job && <>
           <Field label={t.assignee}><select name="assignee" defaultValue={rule?.assignee_id ?? ""}><option value="">{t.assignLater}</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
           <label className="wide row"><input type="checkbox" name="photo" defaultChecked={rule?.photo_required} />{t.photoRequired}</label>
-          <div className="wide stack"><span>{t.checklist}</span>
-            {steps.map((step, i) => <div className="row step" key={i}>
-              <input aria-label={`${t.nameEn} ${i + 1}`} placeholder={t.stepEn} required dir="ltr" lang="en" maxLength={300} value={step.en} onChange={(e) => setSteps(steps.map((s, x) => (x === i ? { ...s, en: e.target.value } : s)))} />
-              <input aria-label={`${t.nameAr} ${i + 1}`} placeholder={t.stepAr} required dir="rtl" lang="ar" maxLength={300} value={step.ar} onChange={(e) => setSteps(steps.map((s, x) => (x === i ? { ...s, ar: e.target.value } : s)))} />
-              <button type="button" className="plain" onClick={() => setSteps(steps.filter((_, x) => x !== i))}>{t.removePoint}</button></div>)}
-            <div><button type="button" onClick={() => setSteps([...steps, { en: "", ar: "" }])}>{t.addStep}</button></div>
-          </div>
+          <Steps steps={steps} change={setSteps} />
         </>}
       </fieldset>
       {rule && <p className="wide soft small">{t.editEndsAlarm}</p>}

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useErrorText } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
+import type { Bilingual } from "@/lib/types";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return <label className="field"><span>{label}</span>{children}{hint && <small className="soft">{hint}</small>}</label>;
@@ -64,4 +65,27 @@ export function useSubmit(save: (form: FormData) => Promise<void>) {
     void run(() => save(form));
   };
   return { busy, done, run, onSubmit, problem: error === undefined ? null : <p className="error" role="alert">{errorText(error)}</p> };
+}
+
+export const WEEK = [7, 1, 2, 3, 4, 5, 6]; // Sunday first, as in Saudi Arabia
+
+export function Week({ label, days, change }: { label: string; days: number[]; change: (days: number[]) => void }) {
+  const { t } = useI18n();
+  return <div className="wide row" role="group" aria-label={label}>{WEEK.map((d) => (
+    <label key={d} className="row tight"><input type="checkbox" checked={days.includes(d)} onChange={(e) => change(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} />{t.days[d - 1]}</label>))}</div>;
+}
+
+/** The checklist that a work order will carry, each step in both languages. */
+export function Steps({ steps, change }: { steps: Bilingual[]; change: (steps: Bilingual[]) => void }) {
+  const { t } = useI18n();
+  const set = (at: number, part: Partial<Bilingual>) => change(steps.map((s, i) => (i === at ? { ...s, ...part } : s)));
+  return (
+    <div className="wide stack"><span>{t.checklist}</span>
+      {steps.map((step, i) => <div className="row step" key={i}>
+        <input aria-label={`${t.stepEn} ${i + 1}`} placeholder={t.stepEn} required dir="ltr" lang="en" maxLength={300} value={step.en} onChange={(e) => set(i, { en: e.target.value })} />
+        <input aria-label={`${t.stepAr} ${i + 1}`} placeholder={t.stepAr} required dir="rtl" lang="ar" maxLength={300} value={step.ar} onChange={(e) => set(i, { ar: e.target.value })} />
+        <button type="button" className="plain" onClick={() => change(steps.filter((_, x) => x !== i))}>{t.removePoint}</button></div>)}
+      <div><button type="button" onClick={() => change([...steps, { en: "", ar: "" }])}>{t.addStep}</button></div>
+    </div>
+  );
 }

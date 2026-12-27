@@ -26,7 +26,7 @@ def tank_percent(ts: float, cycle: float | None) -> float:
 
 def play(device: dict, ts: float, cycle: float | None) -> dict:
     """What a device of the simulated fleet measures now. The generic model needs to be told what it is."""
-    return measure(device.get("plays", device["model_key"]), device["install"], ts, cycle)
+    return measure(device.get("plays", device["model_key"]), device["install"], ts + 3600 * device.get("phase_h", 0), cycle)
 
 
 def raw(device: dict, p: dict, values: dict) -> float:

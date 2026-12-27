@@ -34,12 +34,14 @@ WORDS = {
     "en": {"alarm_opened": "New alarm", "alarm_escalated": "Nobody has acknowledged this alarm", "alarm_reminder": "This alarm is still open",
            "job_assigned": "New work order for you", "job_rejected": "The technician handed back a work order",
            "job_reopened": "Your work order was reopened", "job_respond_late": "Nobody has accepted this work order in time",
-           "job_resolve_late": "This work order is past its deadline", "test": "This is a test", "more": "{} notifications",
+           "job_resolve_late": "This work order is past its deadline", "programme_failed": "A timed programme could not set every device",
+           "test": "This is a test", "more": "{} notifications",
            "settings": "Change what you receive"},
     "ar": {"alarm_opened": "إنذار جديد", "alarm_escalated": "لم يطّلع أحد على هذا الإنذار", "alarm_reminder": "ما زال هذا الإنذار قائماً",
            "job_assigned": "أمر عمل جديد لك", "job_rejected": "أعاد الفني أمر عمل",
            "job_reopened": "أُعيد فتح أمر العمل الخاص بك", "job_respond_late": "لم يُقبل أمر العمل هذا في الوقت المحدد",
-           "job_resolve_late": "تجاوز أمر العمل هذا موعده النهائي", "test": "هذه رسالة تجريبية", "more": "{} إشعارات",
+           "job_resolve_late": "تجاوز أمر العمل هذا موعده النهائي", "programme_failed": "تعذّر على برنامج زمني ضبط كل الأجهزة",
+           "test": "هذه رسالة تجريبية", "more": "{} إشعارات",
            "settings": "تغيير ما يصلك"},
 }
 
@@ -55,7 +57,7 @@ def mine(session: Current, db: Db):
                    'error', d.error) ORDER BY d.channel) FROM notification_deliveries d WHERE d.notification_id = n.id), '[]') AS deliveries
                FROM notifications n LEFT JOIN alarms a ON a.id = n.alarm_id LEFT JOIN work_orders w ON w.id = n.work_order_id
                LEFT JOIN devices v ON v.id = coalesce(a.device_id, w.device_id) LEFT JOIN assets t ON t.id = w.asset_id
-               LEFT JOIN sites s ON s.id = coalesce(v.site_id, t.site_id)
+               LEFT JOIN sites s ON s.id = coalesce(v.site_id, t.site_id, w.site_id)
                WHERE n.tenant_id = %s AND n.user_id = %s ORDER BY n.created_at DESC LIMIT 50""", who).fetchall(),
     }
 
@@ -220,6 +222,8 @@ def _finish(conn, items, channel, error) -> None:
 def _path(item: dict, role: str) -> str:
     if item["work_order_id"] and (role == "technician" or item["kind"].startswith("job_")):
         return f"/jobs?id={item['work_order_id']}" if role == "technician" else f"/work-orders/{item['work_order_id']}"
+    if item["kind"] == "programme_failed":
+        return "/programmes"
     return "/alarms" if item["alarm_id"] else "/notifications"
 
 
@@ -245,7 +249,11 @@ def _email(person: dict, items: list) -> None:
     base = s.public_url.rstrip("/")
     lines = [f"{words[n['kind']]}: {_line(n[subject])}\n{base}{_path(n, person['role'])}" for n in items]
     mail.set_content("\n\n".join([*lines, f"{words['settings']}: {base}/notifications"]) + "\n")
-    context = ssl.create_default_context()
+    send_mail(mail)
+
+
+def send_mail(mail: EmailMessage) -> None:
+    s, context = settings(), ssl.create_default_context()
     server = (smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=15, context=context) if s.smtp_security == "tls"
               else smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15))
     with server:

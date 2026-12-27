@@ -60,12 +60,19 @@ def commands(device_id: UUID, session: Current, db: Db):
 
 @router.post("/devices/{device_id}/commands", status_code=201)
 def send(device_id: UUID, body: CommandIn, session: Operator, db: Db):
-    device = owned(db, "devices", device_id, session.tenant_id)
+    row = request_command(db, session.tenant_id, session.user_id, device_id, body.kind, body.channel, body.value, body.reason, body.expires_in_s)
+    return db.execute(COMMAND_SQL + " WHERE c.id = %s", [row]).fetchone()
+
+
+def request_command(db, tenant_id, user_id, device_id, kind: str, channel: str, value: float, reason: str, expires_in_s: int,
+                    programme_id=None) -> UUID:
+    """The only way a command comes about, whether a person or a programme asks for it."""
+    device = owned(db, "devices", device_id, tenant_id)
     if not device["control_enabled"]:
         raise HTTPException(409, "Remote control is off for this device")
     profile = profiles()[(device["model_key"], device["profile_version"])]
     try:
-        command, payload = encode_command(profile, body.kind, body.channel, body.value)
+        command, payload = encode_command(profile, kind, channel, value)
     except CommandError as exc:
         raise HTTPException(422, str(exc)) from exc
     # Locking the device makes the hourly count exact when two people press at once.
@@ -75,23 +82,22 @@ def send(device_id: UUID, body: CommandIn, session: Operator, db: Db):
     if recent >= HOURLY_LIMIT:
         raise HTTPException(429, "Too many commands for this device in the last hour")
     before = db.execute("SELECT value FROM latest_device_state WHERE device_id=%s AND metric=%s AND channel=%s",
-                        [device_id, command["metric"], body.channel]).fetchone()
+                        [device_id, command["metric"], channel]).fetchone()
     try:
         with db.transaction():
             row = db.execute(
                 """INSERT INTO device_commands (tenant_id, device_id, kind, channel, metric, value, previous_value,
-                     reason, f_port, payload, requested_by, expires_at)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now() + make_interval(secs => %s)) RETURNING id""",
-                [session.tenant_id, device_id, body.kind, body.channel, command["metric"], body.value,
-                 before and before["value"], body.reason.strip(), command["f_port"], payload, session.user_id,
-                 body.expires_in_s]).fetchone()
+                     reason, f_port, payload, requested_by, programme_id, expires_at)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now() + make_interval(secs => %s)) RETURNING id""",
+                [tenant_id, device_id, kind, channel, command["metric"], value, before and before["value"], reason.strip(),
+                 command["f_port"], payload, user_id, programme_id, expires_in_s]).fetchone()
     except UniqueViolation as exc:
         raise HTTPException(409, "The previous command has not finished yet") from exc
-    audit(db, session.tenant_id, session.user_id, "command.create", row["id"],
-          {"device": str(device_id), "kind": body.kind, "channel": body.channel, "value": body.value,
-           "reason": body.reason.strip()})
-    notify(db, session.tenant_id, "telemetry")
-    return db.execute(COMMAND_SQL + " WHERE c.id = %s", [row["id"]]).fetchone()
+    audit(db, tenant_id, user_id, "command.create", row["id"],
+          {"device": str(device_id), "kind": kind, "channel": channel, "value": value, "reason": reason.strip()}
+          | ({"programme": str(programme_id)} if programme_id else {}))
+    notify(db, tenant_id, "telemetry")
+    return row["id"]
 
 
 def close_overdue(conn: Connection, now: datetime | None = None) -> None:

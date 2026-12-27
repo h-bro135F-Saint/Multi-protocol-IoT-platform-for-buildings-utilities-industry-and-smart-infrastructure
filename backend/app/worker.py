@@ -22,7 +22,10 @@ from app.db import make_pool
 from app.engine import check_offline, follow_up
 from app.external import Sharer, write_logins
 from app.ingest import ingest, quarantine
+from app.maintenance import make_planned_jobs
 from app.notifications import deliver_next
+from app.programmes import run_programmes
+from app.report_mail import queue_reports, send_next
 from app.work import check_deadlines
 from connectors.parse import SUBSCRIPTIONS
 
@@ -35,7 +38,7 @@ SETTLE_S = 20
 
 class Worker:
     def __init__(self):
-        self.pool = make_pool(settings().database_url, 4)
+        self.pool = make_pool(settings().database_url, 6)
         self.inbox: queue.Queue = queue.Queue()
         self.session = 0
         self.connected_at: float | None = None
@@ -132,12 +135,28 @@ class Worker:
             try:
                 with self.pool.connection(timeout=5) as conn:
                     more = deliver_next(conn)
+                if not more:
+                    with self.pool.connection(timeout=5) as conn:
+                        more = send_next(conn)
             except (psycopg.OperationalError, PoolTimeout) as exc:
                 log.warning("notifications wait, database unavailable: %s", type(exc).__name__)
             except Exception:
                 log.exception("could not send notifications")
             if not more:
                 time.sleep(1)
+
+    def plan_ahead(self) -> None:
+        """Timed programmes, planned maintenance and scheduled reports. A fault in one leaves the others running."""
+        while self.running:
+            for step in (run_programmes, make_planned_jobs, queue_reports):
+                try:
+                    with self.pool.connection(timeout=5) as conn:
+                        step(conn, datetime.now(UTC))
+                except (psycopg.OperationalError, PoolTimeout) as exc:
+                    log.warning("planned work waits, database unavailable: %s", type(exc).__name__)
+                except Exception:
+                    log.exception("%s failed", step.__name__)
+            time.sleep(5)
 
     def direct_collectors(self) -> None:
         """Settings and requests for site collectors, logins for the broker, and readings for converters."""
@@ -160,7 +179,8 @@ class Worker:
 
     def run(self) -> None:
         self.pool.open()
-        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.send_notifications, self.direct_collectors)]
+        helpers = [threading.Thread(target=f, daemon=True) for f in (self.send_commands, self.send_notifications, self.plan_ahead,
+                                                                     self.direct_collectors)]
         for helper in helpers:
             helper.start()
         self.client.connect_async(settings().mqtt_host, settings().mqtt_port, keepalive=60)

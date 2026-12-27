@@ -35,6 +35,8 @@ def database():
     command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
     seed(TEST_URL)
     with psycopg.connect(TEST_URL) as conn:
+        # Run in the background it would move the line below which only stored hours count, in the middle of a test.
+        conn.execute("SELECT remove_continuous_aggregate_policy('telemetry_hourly')")
         conn.execute("UPDATE collector_access SET id = %s", [ACCESS])
         conn.execute("UPDATE mqtt_logins l SET username = 'login-' || d.external_id FROM devices d WHERE d.id = l.device_id")
     return TEST_URL
@@ -47,7 +49,8 @@ def db(database):
         conn.execute("""TRUNCATE mqtt_topics, device_commands, device_checks, site_scans, lorawan_links, raw_events, quarantined_messages,
                         telemetry_readings, latest_device_state,
                         rule_states, alarm_events, alarms, work_order_notes, work_orders, work_order_checks,
-                        work_order_attachments, work_order_actions, silences, notifications, notification_deliveries""")
+                        work_order_attachments, work_order_actions, silences, notifications, notification_deliveries,
+                        programmes, programme_targets, maintenance_plans, prices, air_limits, report_schedules, report_mails, device_replacements""")
         conn.execute("UPDATE devices SET last_seen_at = NULL")
         conn.execute("UPDATE tenants SET last_work_order = 0")
         yield conn

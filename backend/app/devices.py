@@ -32,7 +32,7 @@ REFS = {"points": r"[A-Za-z0-9/_.-]{1,80},[0-9]{1,7}", "slots": r"slot,[0-9]{1,3
 
 DEVICE_SQL = """
 SELECT d.id, d.external_id, d.name_en, d.name_ar, d.site_id, d.asset_id, d.gateway_device_id, d.install,
-       d.expected_interval_s, d.last_seen_at, d.profile_version, d.control_enabled,
+       d.expected_interval_s, d.last_seen_at, d.profile_version, d.control_enabled, d.in_site_total,
        coalesce(d.last_seen_at > now() - make_interval(secs => 3 * d.expected_interval_s), false) AS online,
        m.key AS model_key, m.name_en AS model_en, m.name_ar AS model_ar, m.family_key, m.status AS model_status,
        p.protocol, p.definition->'headline' AS headline,
@@ -137,7 +137,8 @@ class Points(BaseModel):
 
 def owned(db, table: str, row_id: Any, tenant_id: str, lock: bool = False) -> dict:
     """Fetches a row only if this tenant owns it. Another tenant's id looks exactly like a missing one."""
-    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "site_connections", "device_checks", "silences"}
+    assert table in {"sites", "assets", "devices", "alarms", "work_orders", "rules", "site_connections", "device_checks", "silences",
+                     "programmes", "maintenance_plans", "report_schedules"}
     row = db.execute(f"SELECT * FROM {table} WHERE id = %s AND tenant_id = %s{' FOR UPDATE' * lock}",
                      [row_id, tenant_id]).fetchone()
     if not row:

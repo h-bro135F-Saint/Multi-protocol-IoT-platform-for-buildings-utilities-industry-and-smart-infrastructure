@@ -72,6 +72,19 @@ def test_a_counter_that_starts_again_is_not_negative_usage():
     assert inside.total(local(0), local(1)) == pytest.approx(4 + 3)
 
 
+@pytest.mark.parametrize("wrong", [0, 211509812.2])
+@pytest.mark.parametrize("minute", [120, 135, 165, 0])  # first of an hour, inside it, last of it, first of the day
+def test_one_wrong_reading_is_not_usage(db, wrong, minute):
+    steady(db, "meter-main-01", "energy_import_kwh", date(2026, 3, 9), 3, 4, start=1000)
+    db.execute("UPDATE telemetry_readings SET value = %s WHERE observed_at = %s", [wrong, local(0, minute)])
+    assert values(make(db, "energy"))["energy"] == pytest.approx(96)
+
+
+def test_a_counter_that_really_starts_again_keeps_both_parts(db):
+    put(db, "meter-main-01", "energy_import_kwh", [(local(1, 15 * i), v) for i, v in enumerate([50, 52, 54, 0, 1, 2, 3])])
+    assert values(make(db, "energy"))["energy"] == pytest.approx(4 + 3)
+
+
 def test_the_step_to_a_new_unit_is_not_usage_whichever_way_it_goes():
     for first in (2, 5000):
         c = counted([hours(100, 105), hours(first, first + 3, at=1)], 60, [local(0, 55)])
@@ -159,7 +172,7 @@ def test_air_limits_are_judged_over_their_own_time(db):
     put(db, "a84041000181c003", "co2_ppm", [(local(h), 1400 if h in (9, 10, 11) else 600) for h in range(24)])
     put(db, "a84041000181c003", "tvoc_ppb", [(local(h), 100) for h in range(24)])
     rows = {r["measure_en"]: r for r in make(db, "air")["tables"][0]["rows"]}
-    assert rows["PM2.5"]["outside_en"] == "0 of 1 days" and rows["PM2.5"]["highest"] == 90
+    assert rows["PM2.5"]["outside_en"] == "0 of 1 day" and rows["PM2.5"]["highest"] == 90
     assert rows["CO₂"]["outside_en"] == "3 of 24 hours" and rows["CO₂"]["outside_share"] == pytest.approx(12.5)
     assert rows["TVOC"]["limits"] is None and rows["TVOC"]["outside_share"] is None
     site = site_of(db)

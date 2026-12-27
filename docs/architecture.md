@@ -1,4 +1,4 @@
-# Architecture, as built up to phase 8
+# Architecture, as built up to phase 9
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way
@@ -16,6 +16,7 @@ The worker is the only writer of telemetry. The API registers LoRaWAN devices wi
 worker sends them. Only LoRaWAN commands listed in a device's profile exist. See [LoRaWAN](lorawan.md).
 The worker also sends each site collector its settings. Modbus and BACnet are read only. See [site collector](edge-collector.md).
 Rules, work orders, notifications and the technician app: see [operations](operations.md).
+Reports, timed settings, planned maintenance and collection rounds: see [reports](reports.md).
 Devices with an MQTT login of their own: see [MQTT devices](mqtt-devices.md).
 
 ## The path of a message
@@ -64,9 +65,11 @@ limits on login attempts; password change and MFA.
 
 ## Choices that differ from the plan
 
-- **No Redis or Celery yet.** One worker process covers ingestion and the silence check. Add them when there are
-  scheduled reports. Commands and notifications wait in database tables, which survive a restart. The Redis that runs here belongs to
+- **No Redis or Celery yet.** One worker process covers ingestion and the silence check. Scheduled reports, timed
+  settings and planned work are looked up in the database by the same process. Commands and notifications wait in database tables, which survive a restart. The Redis that runs here belongs to
   ChirpStack.
+- **Reports read hourly summaries** (`telemetry_hourly`, kept up to date by TimescaleDB), and the single readings only where a counter
+  behaved oddly. The newest hours are added when a report is opened.
 - **ChirpStack keeps its tables in the same PostgreSQL server**, in its own database with its own login. A larger
   installation should separate them.
 - **BACnet is polled.** Change notifications (COV) are left out, because a lost one cannot be told from a steady value.

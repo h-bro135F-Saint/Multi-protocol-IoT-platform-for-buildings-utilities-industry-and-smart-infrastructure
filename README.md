@@ -1,7 +1,7 @@
 # IoT platform
 
 One backend, one database and one dashboard for every device, whatever protocol it speaks. It covers
-phases 1 to 8 of the master plan on simulated devices: all 38 catalogue models, in nine product families. It needs no hardware.
+phases 1 to 9 of the master plan on simulated devices: all 38 catalogue models, in nine product families. It needs no hardware.
 LoRaWAN devices go through a real network server, [ChirpStack](https://www.chirpstack.io), which starts with the rest.
 Modbus and BACnet devices are read by a real [site collector](docs/edge-collector.md), a small program meant for a computer at the site.
 
@@ -99,6 +99,12 @@ Open the car park light controller or the meeting room thermostat and use Remote
 is sent, and its row shows when the device confirmed it and what the device reports afterwards. A new device has
 remote control off until an administrator turns it on. Details: [LoRaWAN](docs/lorawan.md).
 
+## Reports, timed settings and planned work
+
+Reports shows energy, water, air, air conditioning, streetlights, waste, and alarms and maintenance for a day, week or month. The demo
+prices are made up; enter your own under Report settings. Planning holds the maintenance plans, the timed lighting and the
+collection rounds. A fresh installation has only minutes of history, so choose Day first. Details: [reports and planning](docs/reports.md).
+
 ## Stop, reset, test
 
 ```
@@ -128,7 +134,7 @@ If you changed `POSTGRES_PASSWORD`, set `TEST_ADMIN_URL=postgresql://iot:<passwo
 | `simulator/` | The simulated fleet and its faults |
 | `web/` | Arabic/English dashboard |
 | `infrastructure/` | Settings for the message broker and ChirpStack |
-| `docs/` | [Architecture](docs/architecture.md), [support matrix](docs/support-matrix.md), [commissioning guides](docs/commissioning.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md) |
+| `docs/` | [Architecture](docs/architecture.md), [support matrix](docs/support-matrix.md), [commissioning guides](docs/commissioning.md), [adding a device](docs/device-onboarding.md), [LoRaWAN](docs/lorawan.md), [site collector, Modbus and BACnet](docs/edge-collector.md), [MQTT devices, converters and RF gateways](docs/mqtt-devices.md), [alarms, work orders and the technician app](docs/operations.md), [reports and planning](docs/reports.md) |
 
 ## License
 

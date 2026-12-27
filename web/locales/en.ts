@@ -618,7 +618,7 @@ export const en = {
     add: "Add timed setting", none: "Nothing is set by time yet.", setting: "What it sets", choose: "Choose", steps: "Times", addTime: "Add a time", at: "At", clock: "A fixed time", sunrise: "Sunrise", sunset: "Sunset",
     minutesFrom: "Minutes after, or before with a minus", setTo: "Set to", devices: "Devices", noDevices: "No device at this site can be set this way.", controlIsOff: "Remote control is off, so nothing is sent to it.",
     beforeSun: (m: number, sun: string) => `${m} min before ${sun}`, afterSun: (m: number, sun: string) => `${m} min after ${sun}`, everyDay: "Every day",
-    now: "Should be now", next: "Next", states: { waiting: "Waiting to be sent", sent: "Sent, not confirmed yet", done: "Confirmed", failed: "Failed" },
+    now: "Planned for now", next: "Next", states: { waiting: "Waiting to be sent", sent: "Sent, not confirmed yet", done: "Confirmed", failed: "Failed" },
     paused: "Paused", active: "Active", saveSends: "Saving sends the setting that should hold now to every device, if remote control is on for it.",
     setAll: "Set all now", setAllHint: (n: number) => (n === 1 ? "Goes to 1 device at once and holds until the next time in the list." : `Goes to ${n} devices at once and holds until the next time in the list.`),
     sentTo: (ok: number, all: number) => `Sent to ${ok} of ${all}.`, needsPlace: "Set the site's position in the report settings to use sunrise and sunset.", confirmDelete: "Delete for good?",

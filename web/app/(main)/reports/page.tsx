@@ -10,6 +10,7 @@ import { useReportTabs } from "@/components/tabs";
 import { Pending } from "@/components/ui";
 import { ApiError, useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
+import type { Dictionary } from "@/locales/en";
 import type { Figure, Period, Report, ReportKind } from "@/lib/types";
 
 const KINDS: ReportKind[] = ["energy", "water", "air", "hvac", "lighting", "waste", "operations"];
@@ -61,7 +62,7 @@ function Reports() {
         <>
           <div className="row between">
             <div><h2 className="big-title">{lang === "ar" ? `${r.title_ar}، ${r.site_ar}` : `${r.title_en}, ${r.site_en}`}</h2>
-              <p className="soft"><bdi className="num">{r.first === r.last ? calendar(r.first) : t.fromTo(calendar(r.first), calendar(r.last))}</bdi>{!r.over && <> {t.reports.notOver}</>}</p></div>
+              <p className="soft"><bdi className="num">{r.first === r.last ? calendar(r.first) : t.fromTo(calendar(r.first), calendar(r.last))}</bdi>{!r.over && <>. {t.reports.notOver}</>}</p></div>
             <div className="row noprint">
               <button onClick={() => go({ day: r.previous })}>{t.reports.earlier}</button>
               <button disabled={!r.next} onClick={() => go({ day: r.next })}>{t.reports.later}</button>
@@ -73,7 +74,7 @@ function Reports() {
           {r.tables.map((table) => (
             <section className="panel" key={table.key}><h2>{table[lang]}</h2>
               <div className="scroll"><table className="num figures">
-                <thead><tr>{table.columns.map((c) => <th key={c.key}>{c[lang]}{unit(c) && <> <bdi>({unit(c)})</bdi></>}</th>)}</tr></thead>
+                <thead><tr>{table.columns.map((c) => <th key={c.key}>{c[lang]}{unit(c, t) && <> <bdi>({unit(c, t)})</bdi></>}</th>)}</tr></thead>
                 <tbody>{table.rows.map((row, i) => <tr key={i}>{table.columns.map((c, n) => {
                   const own = row[c.key] ?? row[`${c.key}_${lang}`] ?? null;
                   const href = n > 0 ? null : row.job_id ? `/work-orders/${row.job_id}` : row.device_id ? `/devices/${row.device_id}` : null;
@@ -94,7 +95,8 @@ function Reports() {
   );
 }
 
-const unit = (f: Figure) => ({ share: "%", change: "%", text: "", date: "", time: "", yes: "" })[f.unit] ?? f.unit;
+/** The unit as it is written in the chosen language, empty for text and dates. */
+const unit = (f: Figure, t: Dictionary) => ({ share: "%", change: "%", text: "", date: "", time: "", yes: "", min: t.reports.minutes, h: t.reports.hours } as Record<string, string>)[f.unit] ?? f.unit;
 
 /** `plain` leaves the unit out where the head of the column already says it. */
 function Value({ value, figure, zone, plain }: { value: string | number | boolean | null; figure: Figure; zone: string; plain?: boolean }) {
@@ -105,7 +107,6 @@ function Value({ value, figure, zone, plain }: { value: string | number | boolea
   if (figure.unit === "time") return <bdi>{day(String(value), zone)}</bdi>;
   if (typeof value === "string") return <bdi>{value}</bdi>;
   const written = `${figure.unit === "change" && Number(value) > 0 ? "+" : ""}${number(Number(value), figure.digits)}`;
-  const sign = unit(figure);
-  const word = { min: t.reports.minutes, h: t.reports.hours }[sign] ?? sign;
-  return <bdi>{written}{!plain && sign && (sign === "%" ? "%" : `\u00a0${word}`)}</bdi>;
+  const sign = unit(figure, t);
+  return <bdi>{written}{!plain && sign && (sign === "%" ? "%" : `\u00a0${sign}`)}</bdi>;
 }

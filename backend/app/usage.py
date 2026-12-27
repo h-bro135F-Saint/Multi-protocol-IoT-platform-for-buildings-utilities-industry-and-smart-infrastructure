@@ -76,6 +76,7 @@ def read_counters(db, tenant_id, devices: list[dict], metrics: list[str], start:
             UNION ALL (SELECT DISTINCT ON (device_id, metric, channel) * FROM near WHERE hour >= %(e)s
                        ORDER BY device_id, metric, channel, hour)
             ORDER BY device_id, metric, channel, hour""", args).fetchall()
+    rows = _without_glitches(db, tenant_id, rows)
     swaps = defaultdict(list)
     for r in db.execute("SELECT device_id, replaced_at FROM device_replacements WHERE device_id = ANY(%s) ORDER BY replaced_at", [ids]):
         swaps[r["device_id"]].append(r["replaced_at"])
@@ -87,6 +88,40 @@ def read_counters(db, tenant_id, devices: list[dict], metrics: list[str], start:
             series[r["device_id"], r["metric"], r["channel"]].append(r)
     interval = {d["id"]: d["expected_interval_s"] for d in devices}
     return {key: counted(hours, interval[key[0]], swaps[key[0]]) for key, hours in series.items()}
+
+
+def _doubtful(rows: list[dict]) -> set[int]:
+    """Positions of the hours in which a counter went down, or in which it may have jumped and come back."""
+    found = set()
+    for i, r in enumerate(rows):
+        if r["last"] < r["first"] or r["max"] > r["last"] or r["min"] < r["first"]:
+            found.add(i)
+        if i and rows[i - 1]["last"] > r["first"]:
+            found |= {i - 1, i}
+    return found
+
+
+def _without_glitches(db, tenant_id, rows: list[dict]) -> list[dict]:
+    """One wrong reading must not become usage. A reading that jumps away while the next one carries on from the one
+    before it is left out. A counter that starts again does not carry on, so nothing of it is lost."""
+    series = defaultdict(list)
+    for r in rows:
+        series[r["device_id"], r["metric"], r["channel"]].append(r)
+    for key, hours in series.items():
+        if not (doubtful := _doubtful(hours)):
+            continue
+        # The hours next to them too, because the reading before or after a wrong one can be there.
+        near = sorted({n for i in doubtful for n in (i - 1, i, i + 1) if 0 <= n < len(hours)})
+        clean = {r["hour"]: r for r in db.execute(
+            """WITH r AS (SELECT observed_at, value, lag(value) OVER w AS before, lead(value) OVER w AS after FROM telemetry_readings
+                 WHERE tenant_id = %s AND device_id = %s AND metric = %s AND channel = %s AND quality = 'good' AND value IS NOT NULL
+                   AND observed_at >= %s AND observed_at < %s AND time_bucket('1 hour', observed_at) = ANY(%s) WINDOW w AS (ORDER BY observed_at))
+               SELECT time_bucket('1 hour', observed_at) AS hour, first(value, observed_at) AS first, last(value, observed_at) AS last,
+                 min(value) AS min, max(value) AS max, min(observed_at) AS first_at, max(observed_at) AS last_at
+               FROM r WHERE NOT coalesce(before <= after AND value NOT BETWEEN before AND after, false) GROUP BY 1""",
+            [tenant_id, *key, hours[near[0]]["hour"], hours[near[-1]]["hour"] + HOUR, [hours[n]["hour"] for n in near]])}
+        series[key] = [r if i not in doubtful else r | clean[r["hour"]] for i, r in enumerate(hours) if i not in doubtful or r["hour"] in clean]
+    return [r for hours in series.values() for r in hours]
 
 
 def _split(db, tenant_id, hour: dict, swaps: list[datetime]) -> list[dict]:

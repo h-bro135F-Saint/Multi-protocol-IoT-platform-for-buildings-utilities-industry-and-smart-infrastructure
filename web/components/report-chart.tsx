@@ -16,7 +16,7 @@ export function ReportChart({ chart, report }: { chart: Report["charts"][number]
   const axes = [
     <CartesianGrid key="grid" vertical={false} stroke="var(--line)" />,
     <XAxis key="x" dataKey="at" tickFormatter={stamp} tick={{ fill: "var(--ink-soft)", fontSize: 13 }} stroke="var(--line)" minTickGap={28} interval="preserveStartEnd" />,
-    <YAxis key="y" width={58} domain={chart.bars ? [0, "auto"] : chart.unit === "%" ? [0, 100] : ["auto", "auto"]} allowDecimals={!!chart.unit} tickFormatter={(v) => number(v)} tick={{ fill: "var(--ink-soft)", fontSize: 13 }} axisLine={false} tickLine={false} />,
+    <YAxis key="y" width="auto" domain={chart.bars ? [0, "auto"] : chart.unit === "%" ? [0, 100] : ["auto", "auto"]} allowDecimals={!!chart.unit} tickFormatter={(v) => number(v)} tick={{ fill: "var(--ink-soft)", fontSize: 13 }} axisLine={false} tickLine={false} />,
     <Tooltip key="tip" isAnimationActive={false} cursor={chart.bars ? { fill: "var(--vessel)", opacity: 0.6 } : { stroke: "var(--ink-soft)" }} content={({ active, payload }) => {
       const point = payload?.[0]?.payload as { at: string; value: number | null } | undefined;
       return active && point ? <div className="tip" dir={lang === "ar" ? "rtl" : "ltr"}><div className="soft"><bdi>{full(point.at)}</bdi></div><strong className="num"><bdi>{show(point.value)}</bdi></strong></div> : null;

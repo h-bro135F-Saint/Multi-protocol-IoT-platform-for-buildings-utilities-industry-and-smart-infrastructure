@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use } from "react";
 import { Deadline } from "@/components/job";
+import { directions, PlaceForm } from "@/components/place";
 import { Pending, Severity, Status } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -47,6 +48,12 @@ export default function AssetPage({ params }: { params: Promise<{ id: string }> 
             <dd><bdi>{l.quality === "good" ? reading(metrics?.[l.metric], l) : t.quality[l.quality]}</bdi></dd></div>)}</dl>
         </section>
       ))}
+      <section className="panel"><h2>{t.reports.assetPosition}</h2>
+        <p className="row num">{asset.latitude !== null && asset.longitude !== null
+          ? <><bdi>{asset.latitude}, {asset.longitude}</bdi><a href={directions(asset.latitude, asset.longitude)} target="_blank" rel="noreferrer">{t.reports.openMap}</a></>
+          : <span className="soft">{t.reports.noPosition}</span>}</p>
+        {me && ["admin", "manager"].includes(me.role) && <details><summary>{t.edit}</summary><PlaceForm path={`reports/places/assets/${id}`} latitude={asset.latitude} longitude={asset.longitude} onSaved={assets.reload} /></details>}
+      </section>
       {inside.length > 0 && <section className="panel"><h2>{t.contains}</h2><ul className="plainlist">{inside.map((a) => <li key={a.id}><Link href={`/assets/${a.id}`}>{pick(a, "name")}</Link></li>)}</ul></section>}
     </>
   );

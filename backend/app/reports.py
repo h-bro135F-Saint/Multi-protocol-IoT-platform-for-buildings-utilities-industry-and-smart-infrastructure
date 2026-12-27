@@ -277,7 +277,7 @@ def air(db, tenant_id, site: dict, span: Span) -> dict:
             rows.append(who(d) | {
                 "measure_en": words[metric]["en"], "measure_ar": words[metric]["ar"], "unit": unit, "average": mean(hours),
                 "lowest": min(h["min"] for h in hours), "highest": max(h["max"] for h in hours), "limits": text and f"{text} {unit}",
-                "outside_en": f"{out} of {len(judged)} {'hours' if over == 1 else 'days'}" if judged else None,
+                "outside_en": f"{out} of {len(judged)} {('hour' if over == 1 else 'day') + 's' * (len(judged) != 1)}" if judged else None,
                 "outside_ar": f"{out} من {len(judged)} {'ساعة' if over == 1 else 'يوم'}" if judged else None,
                 "outside_share": out / len(judged) * 100 if judged else None})
         shown = next((m for m in ("co2_ppm", "pm2_5_ug_m3") if data.get((d["id"], m, ""))), None)
@@ -521,6 +521,7 @@ def shown(value, column: dict, lang: str, zone: ZoneInfo) -> str:
 
 def heading(column: dict, lang: str) -> str:
     unit = {"share": "%", "change": "%"}.get(column["unit"], column["unit"])
+    unit = {"h": "ساعة", "min": "دقيقة"}.get(unit, unit) if lang == "ar" else unit
     return column[lang] if unit in ("", "text", "date", "time", "yes") else f"{column[lang]} ({unit})"
 
 

@@ -7,7 +7,7 @@ platform is down; site collectors keep their readings and send them afterwards.
 
 - **A server with Linux** (Ubuntu 24.04 or newer), 4 processors, 8 GB memory and 100 GB disk to begin with. This is an estimate, not
   a load test. Watch the disk: the platform warns below 15% free.
-- **A place for it.** For Saudi customers, keep it in the Kingdom. See [Saudi checks](saudi.md).
+- **A place for it.** For Saudi customers, keep it in the Kingdom. The plan for the first one: [Oracle Cloud, Riyadh](oracle-cloud.md).
 - **A name** such as `iot.example.com` that points to the server's address.
 - **A mail server's** name, user and password. Invitations, alarms and warnings to you all go by email.
 - **A second place for backups**, outside this server.

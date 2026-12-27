@@ -68,12 +68,12 @@ or SAR 3 to 200 million revenue, have 26 controls, some of them only recommended
 
 | Provider | In the Kingdom |
 |---|---|
-| Google Cloud, Dammam | Yes |
-| Oracle Cloud, Jeddah and Riyadh | Yes |
+| Google Cloud, Dammam | Yes, for Saudi customers [through CNTXT](https://docs.cloud.google.com/docs/dammam-region-access) |
+| Oracle Cloud, Jeddah and Riyadh | Yes. Recommended for the first server: [why, cost and steps](oracle-cloud.md) |
 | Alibaba Cloud (SCCC), Huawei Cloud, Riyadh | Yes |
 | Local providers with managed servers | Yes, several |
-| AWS, Riyadh | [Announced for December 2026](https://www.aboutamazon.com/news/aws/aws-cloud-region-saudi-arabia). Check whether it has opened |
-| Microsoft Azure, Saudi Arabia East | [Announced for November 2026](https://learn.microsoft.com/en-us/questions/6057674/when-will-microsoft-azure-saudi-arabia-east-be-off). Check whether it has opened |
+| AWS, Riyadh | [Announced for December 2026](https://www.aboutamazon.com/news/aws/aws-cloud-region-saudi-arabia). Not yet listed as open on 1 December |
+| Microsoft Azure, Saudi Arabia East | [Announced for November 2026](https://learn.microsoft.com/en-us/questions/6057674/when-will-microsoft-azure-saudi-arabia-east-be-off). Still "coming soon" on 13 December |
 
 The first three rows are from a [local provider's overview](https://alskyline.com/kb/cloud-regions-saudi-arabia-2026-guide) of August 2026. The platform needs only one ordinary Linux server, so
-any of them works, and so does a server in the customer's own building.
+any of them works (a [tracker](https://infraswift.com/insights/gcc-cloud-regions-data-residency-tracker) follows the last two), and so does a server in the customer's own building.

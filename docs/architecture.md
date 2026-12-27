@@ -1,4 +1,4 @@
-# Architecture, as built up to phase 10
+# Architecture, as built up to phase 11
 
 ```
 LoRaWAN:  gateway ──> mosquitto <──> ChirpStack ──> mosquitto ──> worker (below); commands go back the same way

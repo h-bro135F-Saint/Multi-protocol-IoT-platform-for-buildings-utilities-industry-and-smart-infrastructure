@@ -246,7 +246,7 @@ export const en = {
   assignedTo: "Assigned to",
   movedTo: "Moved to",
   catalogueIntro: (all: string, certified: string) => `${all} models from the manufacturer's catalogue, ${certified} of them certified. Certifying needs the manufacturer's documents and a comparison with a real device. The last entry is for MQTT devices of other makers.`,
-  modelStatus: { awaiting_datasheet: "Waiting for datasheet", simulated: "Simulated, waiting for documents", certified: "Certified", generic: "Set up for each device" },
+  modelStatus: { awaiting_datasheet: "Waiting for datasheet", simulated: "Simulated, waiting for documents", certified: "Certified", generic: "Set up for each device", prototype: "Prototype, tested only on an emulated chip" },
   listedInterfaces: "Listed interfaces",
   publicPage: "Manufacturer's page",
   modelSimulated: (protocol: string) => `Do not install this model for a customer yet. It works here over ${protocol} on a simulated device, with a data layout made up for testing. Real units need the documents below.`,

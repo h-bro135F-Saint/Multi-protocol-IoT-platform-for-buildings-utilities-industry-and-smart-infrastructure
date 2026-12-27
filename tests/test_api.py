@@ -54,7 +54,7 @@ def test_dashboard_data(client, login, incident):
     sensor = next(d for d in devices if d["external_id"] == TANK)
     assert sensor["online"] and sensor["timezone"] == "Asia/Riyadh"
     assert client.get(f"{V1}/overview", headers=h).json()["alarms"] == {"open": 1, "critical": 1}
-    assert len(client.get(f"{V1}/device-models", headers=h).json()) == 39
+    assert len(client.get(f"{V1}/device-models", headers=h).json()) == 40
     q = client.get(f"{V1}/telemetry/query", headers=h,
                    params={"device_id": sensor["id"], "metric": "level_pct"}).json()
     values = [p["avg"] for p in q["series"][0]["points"]]

@@ -250,7 +250,7 @@ export const ar: Dictionary = {
   assignedTo: "أُسند إلى",
   movedTo: "تغيّرت الحالة إلى",
   catalogueIntro: (all, certified) => `عدد طرازات دليل الشركة المصنّعة ${all}، والمعتمد منها ${certified}. يتطلب الاعتماد وثائق الشركة المصنّعة ومقارنة بجهاز حقيقي. المُدخل الأخير لأجهزة MQTT من شركات أخرى.`,
-  modelStatus: { awaiting_datasheet: "بانتظار المواصفات", simulated: "محاكاة، بانتظار الوثائق", certified: "معتمد", generic: "يُضبط لكل جهاز" },
+  modelStatus: { awaiting_datasheet: "بانتظار المواصفات", simulated: "محاكاة، بانتظار الوثائق", certified: "معتمد", generic: "يُضبط لكل جهاز", prototype: "نموذج أولي، جُرّب على شريحة محاكاة فقط" },
   listedInterfaces: "الواجهات المذكورة",
   publicPage: "صفحة الشركة المصنّعة",
   modelSimulated: (protocol) => `لا تركّب هذا الطراز لدى عميل بعد. يعمل هنا عبر ${protocol} على جهاز محاكاة وبتنسيق بيانات وُضع للاختبار. تحتاج الأجهزة الحقيقية إلى الوثائق أدناه.`,

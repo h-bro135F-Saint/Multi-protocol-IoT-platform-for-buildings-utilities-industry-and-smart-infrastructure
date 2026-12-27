@@ -12,7 +12,7 @@ export default function CataloguePage() {
   const families = useApi<Family[]>("device-families");
   const models = useApi<Model[]>("device-models");
   if (!families.data || !models.data) return <Pending error={families.error ?? models.error} />;
-  const listed = models.data.filter((m) => m.status !== "generic");
+  const listed = models.data.filter((m) => m.status !== "generic" && m.status !== "prototype");
   const certified = listed.filter((m) => m.status === "certified").length;
   return (
     <>

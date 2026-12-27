@@ -38,7 +38,7 @@ def state(db, model: str) -> dict:
 
 
 def test_every_model_is_described_and_exercised():
-    assert set(support._read("support.yaml")["models"]) == set(MODELS) == set(UNIT) - {"mqtt_device"}
+    assert set(support._read("support.yaml")["models"]) == set(MODELS) == set(UNIT) - {"mqtt_device", "own_meter_node"}
     assert len(MODELS) == 38
     for key in MODELS:
         assert set(support.entry(key)["needs"]) <= set(support.documents())

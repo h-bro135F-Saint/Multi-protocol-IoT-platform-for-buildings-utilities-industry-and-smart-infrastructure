@@ -73,3 +73,14 @@ jobs:
           docker compose up -d
           for _ in $(seq 60); do curl -skf https://localhost/status && exit 0; sleep 3; done
           docker compose ps -a; docker compose logs --tail 60; exit 1
+
+  # Our own device: its program on this computer is tested in "python", here it runs on an emulated chip.
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+      - run: uv run --frozen pytest -q tests/test_firmware_chip.py -rs | tee /tmp/result
+      - run: grep -q "5 passed" /tmp/result

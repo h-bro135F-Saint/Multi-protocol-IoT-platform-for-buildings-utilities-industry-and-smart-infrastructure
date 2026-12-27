@@ -69,7 +69,7 @@ or SAR 3 to 200 million revenue, have 26 controls, some of them only recommended
 | Provider | In the Kingdom |
 |---|---|
 | Google Cloud, Dammam | Yes, for Saudi customers [through CNTXT](https://docs.cloud.google.com/docs/dammam-region-access) |
-| Oracle Cloud, Jeddah and Riyadh | Yes. Recommended for the first server: [why, cost and steps](oracle-cloud.md) |
+| Oracle Cloud, Jeddah and Riyadh | Yes. Its free server is the first one: [limits and steps](oracle-cloud.md) |
 | Alibaba Cloud (SCCC), Huawei Cloud, Riyadh | Yes |
 | Local providers with managed servers | Yes, several |
 | AWS, Riyadh | [Announced for December 2026](https://www.aboutamazon.com/news/aws/aws-cloud-region-saudi-arabia). Not yet listed as open on 1 December |

@@ -17,7 +17,8 @@ A program that stopped is started again by itself. `docker compose restart worke
 Each problem is mailed once it has lasted 3 minutes, again every day, and once more when it is solved.
 
 ### status does not answer
-The outside monitor reports this. If the server itself does not answer, see the hosting provider. If only the page fails, look at
+The outside monitor reports this. If the server itself does not answer, see the hosting provider. On Oracle's free server, first see under
+Compute > Instances whether Oracle [stopped it as idle](oracle-cloud.md#two-things-that-can-go-wrong), and start it again. If only the page fails, look at
 `docker compose ps -a` and the logs of `proxy`, `api` and `db`. Below 1 GB of free disk the database stops: see *disk*.
 
 If it answers "problem", the platform is reachable but something is wrong: run `app.manage status`. If that shows nothing, the worker has stopped or hangs. Look

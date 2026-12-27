@@ -61,7 +61,7 @@ jobs:
           docker compose up -d --build
           for _ in $(seq 60); do curl -skf https://localhost/status && exit 0; sleep 3; done
           docker compose ps -a; docker compose logs --tail 60; exit 1
-      - name: What it needs
+      - name: What it needs  # docs/oracle-cloud.md chooses the size of the free server from this
         run: sleep 60; uname -m; free -m; df -h /; docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}'
       - name: Back up, lose everything, restore
         run: |

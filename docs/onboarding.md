@@ -26,7 +26,7 @@ that stop reporting. The operator of the server has no account in the customer's
 - [ ] Under People, require two-step sign-in for everybody
 - [ ] Invite a second administrator, so that nobody is locked out when one leaves
 - [ ] Invite operators, technicians and viewers with the smallest role that is enough
-- [ ] Buildings, floors, rooms and equipment under Assets
+- [ ] Buildings, floors, rooms and equipment under Sites and assets
 
 ## On site
 

@@ -63,7 +63,7 @@ def catalogue(db) -> None:
                    VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (key) DO UPDATE
                    SET family_key=excluded.family_key, position=excluded.position, name_en=excluded.name_en,
                      name_ar=excluded.name_ar, listed_protocols=excluded.listed_protocols, status=excluded.status""",
-                [key, family, m_pos, m_en, m_ar, support.entry(key).get("interfaces", ["MQTT"]), support.status(key)])
+                [key, family, m_pos, m_en, m_ar, support.entry(key).get("interfaces", ["Modbus RTU" if key.startswith("own_") else "MQTT"]), support.status(key)])
     for (model, version), definition in profiles().items():
         stored = db.execute("SELECT definition FROM device_profiles WHERE model_key=%s AND version=%s",
                             [model, version]).fetchone()

@@ -57,6 +57,8 @@ def checks(model: str) -> dict[str, str]:
 
 
 def status(model: str) -> str:
+    if model.startswith("own_"):
+        return "prototype"  # ours: described in docs/own-device.md, no vendor to ask
     if not entry(model):
         return "generic"
     if set(checks(model).values()) <= {"done", "not_needed"}:

@@ -1,0 +1,19 @@
+# Our own prototype, see docs/own-device.md. The registers are described in firmware/core/node.c, and tests/test_firmware_chip.py reads
+# the program itself through this profile.
+model: own_meter_node
+version: 1
+protocol: modbus
+decoder: registers
+unit_function: 4
+start: 0
+count: 23
+headline: [water_volume_m3, level_m, leak_detected]
+fields:
+  - {address: 2, type: u32, scale: 0.001, metric: water_volume_m3, channel: A}
+  - {address: 4, type: u32, scale: 0.001, metric: water_volume_m3, channel: B}
+  - {address: 7, type: u16, scale: 0.001, metric: level_m, missing: 65535}
+  - {address: 8, type: u16, metric: leak_detected}
+  - {address: 9, type: u16, metric: sensor_cable_fault}
+  - {address: 10, type: u16, scale: 0.01, metric: supply_voltage_v}
+  - {address: 11, type: i16, scale: 0.1, metric: temperature_c}
+  - {address: 20, type: u16, metric: equipment_fault}

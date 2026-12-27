@@ -71,7 +71,7 @@ def test_catalogue_is_complete():
     assert [len(models) for *_, models in FAMILIES] == [5, 4, 2, 4, 11, 3, 3, 2, 4]
     keys = [m[0] for *_, models in FAMILIES for m in models]
     assert len(set(keys)) == 38
-    assert {model for model, _ in profiles()} - {"mqtt_device"} <= set(keys)
+    assert {model for model, _ in profiles()} - {"mqtt_device", "own_meter_node"} <= set(keys)
 
 
 def test_every_metric_has_both_languages():

@@ -5,7 +5,8 @@ What is known about each model, and what is missing, is in adapters/support.yaml
 
 # family key, English, Arabic, [(model key, English, Arabic)]
 # Not in the catalogue: for equipment of other makers.
-OTHER = ("other", "Other devices", "أجهزة أخرى", [("mqtt_device", "Other MQTT device", "جهاز MQTT آخر")])
+OTHER = ("other", "Other devices", "أجهزة أخرى", [("mqtt_device", "Other MQTT device", "جهاز MQTT آخر"),
+                                                        ("own_meter_node", "Our meter and tank reader (prototype)", "قارئ العدادات والخزان من إنتاجنا (نموذج أولي)")])
 
 FAMILIES = [
     ("energy", "Energy meters", "عدادات الطاقة", [

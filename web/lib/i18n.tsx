@@ -37,11 +37,16 @@ export function useI18n() {
     const day = (iso: string, zone: string) =>
       new Intl.DateTimeFormat(locale, { timeZone: zone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
     const date = (iso: string, zone: string) => new Intl.DateTimeFormat(locale, { timeZone: zone, dateStyle: "medium" }).format(new Date(iso));
+    /** A calendar day such as 2026-12-01, which belongs to no time zone. */
+    const calendar = (iso: string, style: "medium" | "short" = "medium") =>
+      new Intl.DateTimeFormat(locale, { timeZone: "UTC", ...(style === "medium" ? { dateStyle: "medium" } : { day: "numeric", month: "short" }) }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`));
+    /** The day alone, for the axis of a chart. */
+    const dayOnly = (iso: string, zone: string) => new Intl.DateTimeFormat(locale, { timeZone: zone, day: "numeric", month: "short" }).format(new Date(iso));
     const reading = (spec: MetricSpec | undefined, item: Pick<Latest, "value" | "unit">) => {
       if (item.value === null) return t.noReading;
       const state = spec?.states?.[String(item.value)];
       return state ? state[lang] : `${number(item.value, item.unit === "%" ? 1 : item.unit === "°" ? 5 : undefined)}${item.unit === "%" ? "%" : item.unit ? `\u00a0${item.unit}` : ""}`;
     };
-    return { lang, t, pick, number, time, day, date, reading };
+    return { lang, t, pick, number, time, day, date, calendar, dayOnly, reading };
   }, [lang]);
 }

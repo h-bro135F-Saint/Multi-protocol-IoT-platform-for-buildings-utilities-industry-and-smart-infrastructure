@@ -43,7 +43,7 @@ export type Command = {
   created_at: string; queued_at: string | null; sent_at: string | null; finished_at: string | null; reported_value: number | null; reported_at: string | null;
 };
 export type Site = Named<"name"> & { id: string; timezone: string };
-export type Asset = Named<"name"> & { id: string; site_id: string; parent_id: string | null; asset_type: string };
+export type Asset = Named<"name"> & { id: string; site_id: string; parent_id: string | null; asset_type: string; latitude: number | null; longitude: number | null };
 export type Family = Named<"name"> & { key: string };
 export type ModelStatus = "awaiting_datasheet" | "simulated" | "certified" | "generic";
 export type Model = Named<"name"> & { key: string; family_key: string; listed_protocols: string[]; status: ModelStatus; profile_version: number | null; protocol: string | null; needs_join_key: boolean | null; free_format: boolean | null; carries: boolean; install_fields: { required: string[]; optional: string[] } };
@@ -78,7 +78,7 @@ export type WorkOrder = Named<"title"> & {
   closed_at: string | null; accepted_at: string | null; arrived_at: string | null; arrival_scanned: boolean; held_since: string | null;
   respond_by: string | null; resolve_by: string | null; respond_late: boolean; resolve_late: boolean; photo_required: boolean; signed_by: string | null;
   alarms: { opened_at: string; cleared_at: string | null }[];
-  checks: { id: string; text_en: string; text_ar: string; done: boolean }[];
+  checks: { id: string; text_en: string; text_ar: string; done: boolean; latitude?: number | null; longitude?: number | null }[];
   attachments: { id: string; kind: "photo" | "signature"; taken_at: string; blob?: Blob }[];
   notes: JobNote[];
 };
@@ -87,7 +87,7 @@ export type Silence = {
   id: string; reason: string; until: string; created_by_name: string; timezone: string; device_en: string | null; device_ar: string | null;
   asset_en: string | null; asset_ar: string | null;
 };
-export type NoticeKind = "alarm_opened" | "alarm_escalated" | "alarm_reminder" | "job_assigned" | "job_rejected" | "job_reopened" | "job_respond_late" | "job_resolve_late" | "test";
+export type NoticeKind = "alarm_opened" | "alarm_escalated" | "alarm_reminder" | "job_assigned" | "job_rejected" | "job_reopened" | "job_respond_late" | "job_resolve_late" | "programme_failed" | "test";
 export type Notice = Named<"subject"> & {
   id: string; kind: NoticeKind; severity: Alarm["severity"]; alarm_id: string | null; device_id: string | null; work_order_id: string | null;
   created_at: string; read_at: string | null; timezone: string | null;
@@ -106,3 +106,47 @@ export type MqttState = {
   behind: { topic: string; device_id: string | null; seen_at: string | null; address?: string; vendor?: string; model?: string; description?: string }[];
 };
 export type Shared = { id: string; source_id: string; metric: string; channel: string; topic: string; sent_at: string | null; sent: { value: number | null; unit: string; state: "good" | "bad"; time: string | null } | null };
+
+export type ReportKind = "energy" | "water" | "air" | "hvac" | "lighting" | "waste" | "operations";
+export type Period = "day" | "week" | "month";
+/** What a figure is called and how it is written. The unit is a real one, or text, date, time, share, change or yes. */
+export type Figure = Bilingual & { key: string; unit: string; digits: number };
+export type Report = Named<"title"> & Named<"site"> & {
+  kind: ReportKind; period: Period; first: string; last: string; over: boolean; previous: string; next: string | null; timezone: string;
+  summary: (Figure & { value: number })[];
+  charts: (Named<"label"> & { unit: string; bars: boolean; limit: number | null; points: { at: string; value: number | null }[] })[];
+  tables: (Bilingual & { key: string; columns: Figure[]; rows: Record<string, string | number | boolean | null>[] })[];
+  notes: Bilingual[];
+};
+export type Utility = "electricity" | "water";
+export type ReportSettings = {
+  latitude: number | null; longitude: number | null;
+  prices: { utility: Utility; valid_from: string; price: number; step_above: number | null; step_price: number | null }[];
+  limits: (Bilingual & { metric: string; unit: string; low: number | null; high: number | null; over_h: number; own: boolean })[];
+  meters: (Named<"name"> & { id: string; place_en: string | null; place_ar: string | null; in_site_total: boolean })[];
+};
+export type Schedule = Named<"site"> & {
+  id: string; site_id: string; kinds: ReportKind[]; period: Period; send_hour: number; recipients: string[]; enabled: boolean; timezone: string;
+  last: { at: string | null; failed: number } | null;
+};
+export type TimedStep = { days: number[]; at: string | null; sun: "sunrise" | "sunset" | null; offset_min: number; value: number };
+export type Programme = Named<"name"> & {
+  id: string; site_id: string; kind: string; steps: TimedStep[]; enabled: boolean; timezone: string; placed: boolean; saved_by_name: string;
+  current: { at: string; value: number } | null; following: { at: string; value: number } | null;
+  targets: (Named<"name"> & { device_id: string; channel: string; state: "waiting" | "sent" | "done" | "failed"; problem: string | null; control_enabled: boolean })[];
+};
+export type Plan = Named<"title"> & {
+  id: string; asset_id: string | null; device_id: string | null; asset_en: string | null; asset_ar: string | null; device_en: string | null; device_ar: string | null;
+  every: number; unit: Period; first_due: string; next_due: string; lead_days: number; priority: Priority; assignee_id: string | null; assignee: string | null;
+  checklist: Bilingual[]; photo_required: boolean; enabled: boolean; timezone: string;
+  open_job: { id: string; number: number; planned_for: string } | null; last_done_at: string | null;
+};
+export type Bin = Named<"name"> & {
+  asset_id: string; device_id: string; latitude: number | null; longitude: number | null; fill: number | null; seen_at: string | null; fresh: boolean;
+  weight: number | null; full_at: string | null; emptied_at: string | null; job: { id: string; number: number } | null;
+};
+export type Collection = {
+  bins: Bin[]; vehicles: (Named<"name"> & { id: string; latitude: number; longitude: number; observed_at: string })[];
+  site: { latitude: number | null; longitude: number | null; timezone: string };
+};
+export type Route = { asset_ids: string[]; without_place: string[]; start: [number, number] | null; kilometres: number };

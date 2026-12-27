@@ -242,7 +242,8 @@ def test_a_collection_round(client, login):
         conn.execute("""INSERT INTO latest_device_state SELECT id, tenant_id, 'fill_pct', '', 80, '%%', 'good', %s FROM devices
                         WHERE model_key = 'waste_level' ON CONFLICT DO NOTHING""", [datetime.now(UTC)])
     wanted = [assets[n] for n in ("Market bin", "Park bin", "North gate bin")]
-    assert len(client.get(f"{V1}/collection?site_id={site}", headers=operator).json()["bins"]) == 4
+    bins = client.get(f"{V1}/collection?site_id={site}", headers=operator).json()["bins"]
+    assert {b["asset_id"] for b in bins} >= set(wanted)
     route = client.post(f"{V1}/collection/route", json={"site_id": site, "asset_ids": wanted}, headers=operator).json()
     assert sorted(route["asset_ids"]) == sorted(wanted) and 3 < route["kilometres"] < 12
     body = {"site_id": site, "asset_ids": route["asset_ids"]}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Scan } from "@/components/scan";
+import { directions } from "@/components/place";
 import { Status, useErrorText } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { shrink, type JobAction } from "@/lib/phone";
@@ -107,8 +108,9 @@ export function JobView({ job, me, act, picture, linked = true, children }: {
         <section className="panel">
           <h2>{t.checklist}</h2>
           <ul className="plainlist">{job.checks.map((c) => (
-            <li key={c.id}><label className="tick"><input type="checkbox" checked={c.done} disabled={busy || !allowed || !active}
-              onChange={() => run(() => act({ kind: c.done ? "uncheck" : "check", check_id: c.id }))} /><span>{pick(c, "text")}</span></label></li>
+            <li key={c.id} className="row between"><label className="tick"><input type="checkbox" checked={c.done} disabled={busy || !allowed || !active}
+              onChange={() => run(() => act({ kind: c.done ? "uncheck" : "check", check_id: c.id }))} /><span>{pick(c, "text")}</span></label>
+              {c.latitude != null && c.longitude != null && <a className="small" href={directions(c.latitude, c.longitude)} target="_blank" rel="noreferrer" aria-label={`${t.planning.directions}: ${pick(c, "text")}`}>{t.planning.directions}</a>}</li>
           ))}</ul>
           {allowed && !active && <p className="soft small">{t.checklistLater}</p>}
         </section>

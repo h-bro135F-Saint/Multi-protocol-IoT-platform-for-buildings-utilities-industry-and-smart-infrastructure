@@ -28,7 +28,7 @@ def problems(conn: Connection, now: datetime, connected: bool, waiting: int, fre
     if waiting > MOST_WAITING:
         found["backlog"] = f"{waiting} messages are waiting to be stored. The database may be too slow."
     if free < LEAST_FREE:
-        found["disk"] = f"Only {free:.0%} of the disk is free."
+        found["disk"] = f"Only {free:.1%} of the disk is free."
     late = conn.execute(
         """SELECT (SELECT count(*) FROM notification_deliveries d JOIN notifications n ON n.id = d.notification_id
                    WHERE d.status = 'pending' AND d.channel = 'email' AND n.created_at < %(t)s)

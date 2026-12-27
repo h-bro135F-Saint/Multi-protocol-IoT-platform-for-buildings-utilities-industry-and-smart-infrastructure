@@ -1,0 +1,44 @@
+{
+	email {$OPERATOR_EMAIL}
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+{$SITE_HOST} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	request_body {
+		max_size 25MB
+	}
+	# Straight to the API, so that it learns the caller's real address. Caddy replaces what a caller claims it to be.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle /status {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+	log {
+		output stdout
+		# The addresses of requests may hold search words, and headers hold sign-ins.
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri query {
+					replace token REDACTED
+				}
+			}
+		}
+	}
+}

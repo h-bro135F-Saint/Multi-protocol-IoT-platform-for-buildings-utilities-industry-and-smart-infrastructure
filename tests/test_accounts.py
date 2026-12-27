@@ -243,7 +243,12 @@ def invited(client, clean, login, mails, conn):
     r = client.post(f"{V1}/people", json={"name": "Huda", "email": email.upper(), "role": "technician"}, headers=login("admin"))
     assert r.status_code == 201, r.text
     yield r.json()
-    conn.execute("UPDATE users SET active = false WHERE id = %s", [r.json()["id"]])
+    # Other tests look for "the" technician.
+    for table in ("account_mails", "account_links", "sessions", "user_tenant_roles"):
+        conn.execute(f"DELETE FROM {table} WHERE user_id = %s", [r.json()["id"]])
+    conn.execute("DELETE FROM audit_events WHERE actor_id = %s", [r.json()["id"]])
+    conn.execute("UPDATE rules SET assignee_id = NULL WHERE assignee_id = %s", [r.json()["id"]])
+    conn.execute("DELETE FROM users WHERE id = %s", [r.json()["id"]])
 
 
 def test_inviting_someone(client, login, mails, conn, invited):
@@ -260,8 +265,9 @@ def test_inviting_someone(client, login, mails, conn, invited):
 
 def test_someone_who_leaves(client, login, mails, conn, invited, database):
     admin, one = login("admin"), f"{V1}/people/{invited['id']}"
-    rule = conn.execute("UPDATE rules SET assignee_id = %s WHERE id = (SELECT id FROM rules WHERE tenant_id = (SELECT tenant_id FROM user_tenant_roles "
-                        "WHERE user_id = %s) LIMIT 1) RETURNING id", [invited["id"], invited["id"]]).fetchone()["id"]
+    rule = conn.execute("""SELECT r.id FROM rules r JOIN tenants t ON t.id = r.tenant_id WHERE t.slug = 'demo' AND r.assignee_id IS NULL
+                           LIMIT 1""").fetchone()["id"]
+    conn.execute("UPDATE rules SET assignee_id = %s WHERE id = %s", [invited["id"], rule])
     send_account_mail(conn)
     assert client.patch(one, json={"active": False}, headers=admin).json()["active"] is False
     assert conn.execute("SELECT assignee_id FROM rules WHERE id = %s", [rule]).fetchone()["assignee_id"] is None

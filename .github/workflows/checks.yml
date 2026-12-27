@@ -1,0 +1,75 @@
+name: Checks
+on:
+  push: {branches: [main]}
+  pull_request:
+  schedule: [{cron: "0 5 * * 0"}]  # new weaknesses appear in old code too: Sunday 08:00 in Riyadh
+permissions: {contents: read}
+concurrency: {group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      db:
+        image: timescale/timescaledb:2.32.3-pg17
+        env: {POSTGRES_USER: iot, POSTGRES_PASSWORD: local-db-password, POSTGRES_DB: iot}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U iot -h 127.0.0.1" --health-interval 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+      - name: Known weaknesses in the packages
+        # CVE-2026-137940 is in Pillow's ImageMath, which is not used here, and has no fixed version yet.
+        run: |
+          uv export --frozen --no-hashes --no-dev -q > /tmp/used.txt
+          uvx pip-audit@2.10.1 --disable-pip --no-deps -r /tmp/used.txt --ignore-vuln CVE-2026-137940
+          uvx pip-audit@2.10.1 --disable-pip --no-deps -r collector/requirements.txt
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: {run: {working-directory: web}}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: {node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+  # The whole platform as on a real server, with a backup that is restored.
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Settings
+        run: |
+          mkdir -m 777 "$RUNNER_TEMP/backups"
+          docker build -q -t iot-platform-backup infrastructure/backup
+          docker run --rm --entrypoint age-keygen iot-platform-backup > "$RUNNER_TEMP/key.txt"
+          sh infrastructure/production/make-env.sh localhost operator@example.com \
+            "$(sed -n 's/^# public key: //p' "$RUNNER_TEMP/key.txt")" "$RUNNER_TEMP/backups"
+      - name: Start
+        run: |
+          docker compose up -d --build
+          for _ in $(seq 60); do curl -skf https://localhost/status && exit 0; sleep 3; done
+          docker compose ps -a; docker compose logs --tail 60; exit 1
+      - name: Back up, lose everything, restore
+        run: |
+          docker compose exec -T api python -m app.manage add-customer --slug check --name-en Check --name-ar فحص \
+            --site-en Site --site-ar موقع --admin-name Admin --admin-email admin@example.com > /dev/null
+          docker compose exec -T backup python3 /backup.py test
+          docker compose down -v
+          docker compose up -d db
+          file=$(ls "$RUNNER_TEMP/backups" | sort | tail -1)
+          docker compose run --rm -v "$RUNNER_TEMP/key.txt:/key:ro" restore restore "/backups/$file" | tee /tmp/restored
+          grep -q '"tenants": 1' /tmp/restored
+          docker compose up -d
+          for _ in $(seq 60); do curl -skf https://localhost/status && exit 0; sleep 3; done
+          docker compose ps -a; docker compose logs --tail 60; exit 1

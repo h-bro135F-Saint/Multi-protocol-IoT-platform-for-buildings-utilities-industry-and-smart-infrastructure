@@ -1,0 +1,8 @@
+version: 2
+updates:
+  - {package-ecosystem: uv, directory: /, schedule: {interval: weekly}, groups: {python: {patterns: ["*"]}}}
+  - {package-ecosystem: pip, directory: /collector, schedule: {interval: weekly}, groups: {collector: {patterns: ["*"]}}}
+  - {package-ecosystem: npm, directory: /web, schedule: {interval: weekly}, groups: {web: {patterns: ["*"]}}}
+  - {package-ecosystem: github-actions, directory: /, schedule: {interval: monthly}, groups: {actions: {patterns: ["*"]}}}
+  - {package-ecosystem: docker-compose, directory: /, schedule: {interval: monthly}}
+  - {package-ecosystem: docker, directories: [/, /web, /collector, /infrastructure/backup], schedule: {interval: monthly}}

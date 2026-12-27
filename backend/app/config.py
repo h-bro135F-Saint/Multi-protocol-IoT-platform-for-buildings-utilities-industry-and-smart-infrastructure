@@ -23,8 +23,9 @@ class Settings(BaseSettings):
     operator_email: str = ""
     # Raw messages older than this are deleted; the readings taken from them stay. 0 keeps them for ever.
     raw_message_days: int = 0
+    # The same for the activity log.
     audit_days: int = 0
-    # Where the backup service leaves its marks. Empty means nobody expects backups.
+    # The operator is told when no backup has succeeded for this long. 0 means that no backups are expected.
     backup_hours: int = 0
 
     mqtt_host: str = "localhost"

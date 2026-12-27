@@ -44,7 +44,7 @@ def test_a_failed_message_to_the_operator_is_tried_again(db, mails, monkeypatch)
         m.setattr(watch, "send_mail", lambda _: (_ for _ in ()).throw(ConnectionRefusedError()))
         look(db, 5, free=0.05)
     look(db, 6, free=0.05)
-    assert len(mails) == 1 and "5%" in mails[0].get_content()
+    assert len(mails) == 1 and "5.0%" in mails[0].get_content()
 
 
 def test_missing_backups_are_noticed(db, monkeypatch):

@@ -28,7 +28,13 @@ if [ "$(cat $built 2> /dev/null)" != "$now" ]; then
   echo "$now" > $built
 fi
 echo "Starting the platform."
-docker compose up -d --quiet-pull 2>&1 | tail -n 3
+if ! docker compose up -d --quiet-pull 2>&1 | tail -n 3; then
+  # Say why, so that the reason can be copied from this window.
+  docker compose ps -a --format 'table {{.Service}}\t{{.Status}}'
+  docker compose logs --no-log-prefix --tail 25 $(docker compose ps -a --format '{{.Service}} {{.Status}}' | awk '/unhealthy|Restarting|Exited \([1-9]/ {print $1}')
+  echo "The platform did not start. Run this again: bash .devcontainer/start.sh" >&2
+  exit 1
+fi
 for _ in $(seq 60); do
   if curl -sf -o /dev/null http://localhost:3000/login && curl -sf -o /dev/null http://localhost:8000/health; then
     cat <<END

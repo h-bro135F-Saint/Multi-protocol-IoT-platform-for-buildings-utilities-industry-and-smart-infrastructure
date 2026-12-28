@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     jwt_secret: str = DEV_SECRET
     session_hours: int = 12
     demo_password: str = ""
+    # The API plays the simulated devices itself, with no broker, worker or ChirpStack. For a public demo only: see docs/vercel.md.
+    demo_live: bool = False
+    # Live updates are ended and taken up again by the browser after so long. 0 means never; some hosts cut long answers off.
+    stream_seconds: int = 0
     # Shown in people's authenticator apps.
     product_name: str = "IoT platform"
     # Encrypts the secrets of two-step sign-in. Empty means JWT_SECRET does. Without the same key those people cannot sign in until two-step is switched off for them.
@@ -77,8 +81,10 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be at least 32 characters")
         if self.environment != "development" and self.jwt_secret == DEV_SECRET:
             raise ValueError("Set your own JWT_SECRET outside development")
-        if self.environment != "development" and (self.demo_password or len(self.data_key) < 32):
-            raise ValueError("Outside development, DATA_KEY must be at least 32 characters and DEMO_PASSWORD empty")
+        if self.environment != "development" and len(self.data_key) < 32:
+            raise ValueError("Outside development, DATA_KEY must be at least 32 characters")
+        if self.environment != "development" and self.demo_password and not (self.demo_live and len(self.demo_password) >= 12):
+            raise ValueError("Outside development, DEMO_PASSWORD must be empty, or at least 12 characters with DEMO_LIVE")
         if self.smtp_password and self.smtp_security == "none":
             raise ValueError("SMTP_SECURITY must be starttls or tls when a password is used")
         return self

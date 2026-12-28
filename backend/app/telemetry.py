@@ -62,15 +62,21 @@ def query(device_id: UUID, metric: str, session: Current, db: Db, start: AwareDa
     smallest = max(span / min(max(max_points, 10), 1000), device["expected_interval_s"])
     bucket = next((b for b in BUCKETS if b >= smallest), BUCKETS[-1])
     rows = db.execute(
-        """SELECT channel, time_bucket_gapfill(make_interval(secs => %(b)s), observed_at, %(s)s, %(e)s) AS at,
+        """SELECT channel, time_bucket(make_interval(secs => %(b)s), observed_at) AS at,
              avg(value) AS avg, min(value) AS min, max(value) AS max
            FROM telemetry_readings
            WHERE tenant_id = %(t)s AND device_id = %(d)s AND metric = %(m)s AND quality = 'good'
              AND observed_at >= %(s)s AND observed_at < %(e)s
            GROUP BY 1, 2 ORDER BY 1, 2""",
         {"b": bucket, "s": start, "e": end, "t": session.tenant_id, "d": device_id, "m": metric}).fetchall()
-    series: dict[str, list] = {}
+    found: dict[str, dict] = {}
     for r in rows:
-        series.setdefault(r["channel"], []).append({k: r[k] for k in ("at", "avg", "min", "max")})
+        found.setdefault(r["channel"], {})[r["at"]] = {k: r[k] for k in ("at", "avg", "min", "max")}
+    # The same grid as time_bucket, which counts from Monday 2000-01-03.
+    step, origin = timedelta(seconds=bucket), datetime(2000, 1, 3, tzinfo=UTC)
+    first = origin + (start - origin) // step * step
+    grid = [first + n * step for n in range(-((first - end) // step))]
+    series = {channel: [points.get(at, {"at": at, "avg": None, "min": None, "max": None}) for at in grid]
+              for channel, points in found.items()}
     return {"metric": metric, "bucket_s": bucket, "start": start, "end": end,
             "series": [{"channel": c, "points": p} for c, p in series.items()]}

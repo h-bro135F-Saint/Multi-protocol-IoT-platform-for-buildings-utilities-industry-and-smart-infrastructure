@@ -54,6 +54,7 @@ class DemoNetwork:
 def _begin(conn, lock: int) -> bool:
     """One at a time across all copies of the API. A copy that is put to sleep halfway must not hold the others up."""
     conn.execute("SET LOCAL idle_in_transaction_session_timeout = '15s'")
+    conn.execute("SET LOCAL statement_timeout = '20s'")
     return conn.execute("SELECT pg_try_advisory_xact_lock(%s) AS ok", [lock]).fetchone()["ok"]
 
 
@@ -181,11 +182,22 @@ class Player:
 
     def __init__(self, pool):
         self.pool = pool
-        self.busy = threading.Lock()
+        self.busy, self.waiting = threading.Lock(), threading.Lock()
         self.tidied = self.looked = 0.0
 
-    def turn(self) -> dict:
-        if not self.busy.acquire(blocking=False):
+    def _free(self, wait: float) -> bool:
+        """Only one request may wait, because each one that waits takes a thread from the visitors."""
+        if self.busy.acquire(blocking=False):
+            return True
+        if not wait or not self.waiting.acquire(blocking=False):
+            return False
+        try:
+            return self.busy.acquire(timeout=wait)
+        finally:
+            self.waiting.release()
+
+    def turn(self, wait: float = 0) -> dict:
+        if not self._free(wait):
             return {"played": False}
         try:
             played = live(self.pool)
@@ -213,7 +225,8 @@ def warm(request: Request):
     """Plays one round without anyone signed in, so that the demo can be made ready before it is shown. Says nothing about the data."""
     if not settings().demo_live:
         raise HTTPException(404)
-    return request.app.state.player.turn()
+    # The host freezes this copy when no request is open. A round that was cut off that way needs time to finish first.
+    return request.app.state.player.turn(wait=40)
 
 
 # A visitor who changes a password, or locks people out, would end the demo for everyone else.

@@ -1,5 +1,6 @@
 """The public demo without a broker: see docs/vercel.md. Each test's work is rolled back, so one connection plays the pool."""
 
+import threading
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -91,3 +92,15 @@ def test_a_known_password_is_refused_on_a_public_address():
     for wrong in (dict(demo_password="demo-password", demo_live=False), dict(demo_password="short"), dict(jwt_secret=DEV_SECRET)):
         with pytest.raises(ValueError):
             Settings(**(good | wrong))
+
+
+def test_the_warm_up_waits_for_a_round_that_is_still_going(pool, monkeypatch):
+    monkeypatch.setattr(demo, "live", lambda pool: False)
+    player = demo.Player(pool)
+    player.busy.acquire()
+    assert player.turn() == {"played": False}, "a dashboard does not wait"
+    threading.Timer(0.3, player.busy.release).start()
+    assert player.turn(wait=10) == {"played": False, "still_to_fill": None}
+    player.busy.acquire()
+    player.waiting.acquire()
+    assert player.turn(wait=10) == {"played": False}, "a second one does not wait"

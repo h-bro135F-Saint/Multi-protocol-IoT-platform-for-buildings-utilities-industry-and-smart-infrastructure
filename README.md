@@ -13,6 +13,7 @@ manufacturer. The same list, with an installation guide, is on every model's pag
 ## Run it
 
 **In the browser, with nothing to install:** [open it in GitHub Codespaces](docs/codespaces.md). It is free for 60 hours a month.
+For a link that opens for anyone, see [the public demo on Vercel](docs/vercel.md).
 
 On your own computer:
 

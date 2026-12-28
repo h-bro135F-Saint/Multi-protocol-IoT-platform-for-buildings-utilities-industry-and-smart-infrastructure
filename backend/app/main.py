@@ -14,6 +14,7 @@ from app import (
     collection,
     collectors,
     commands,
+    demo,
     devices,
     early,
     external,
@@ -53,23 +54,44 @@ async def listen(app: FastAPI) -> None:
             await asyncio.sleep(2)
 
 
+async def play(app: FastAPI) -> None:
+    """The public demo: the simulated devices report while a dashboard is open. See demo.py."""
+    while True:
+        if app.state.streams:
+            await asyncio.to_thread(app.state.player.turn)
+        await asyncio.sleep(1)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.pool = make_pool(settings().database_url)
     app.state.pool.open()
     app.state.streams = {}
-    task = asyncio.create_task(listen(app))
+    app.state.player = demo.Player(app.state.pool)
+    tasks = [asyncio.create_task(listen(app))]
+    if settings().demo_live:
+        tasks.append(asyncio.create_task(play(app)))
     yield
-    task.cancel()
+    for task in tasks:
+        task.cancel()
     app.state.pool.close()
 
 
 app = FastAPI(title="IoT platform", version="0.1.0", lifespan=lifespan)
 api = APIRouter(prefix="/api/v1")
+
+
+@app.middleware("http")
+async def keep_demo_open(request: Request, call_next):
+    if settings().demo_live and demo.kept(request):
+        return JSONResponse({"detail": "Your role does not allow this"}, 403)
+    return await call_next(request)
+
+
 for router in (accounts.mine, accounts.people):
     api.include_router(router)
 for module in (auth, devices, commands, collectors, external, telemetry, operations, jobs, notifications, reports, report_mail, programmes,
-               collection, maintenance, early):
+               collection, maintenance, early, demo):
     api.include_router(module.router)
 
 
@@ -88,7 +110,7 @@ async def stream(request: Request):
         try:
             yield "retry: 3000\n\n"
             idle = checked = 0
-            while True:
+            while not settings().stream_seconds or checked < settings().stream_seconds:
                 checked += 1
                 if checked % 30 == 0:  # someone may have signed out or lost access since
                     try:

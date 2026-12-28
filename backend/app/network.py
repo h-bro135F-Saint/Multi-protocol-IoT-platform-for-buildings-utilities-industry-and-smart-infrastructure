@@ -130,6 +130,9 @@ def _connect(url: str, key_file: str, region: str, region_config: str) -> Networ
 
 def network() -> Network:
     s = settings()
+    if s.demo_live:
+        from app.demo import DemoNetwork
+        return DemoNetwork()
     if not s.chirpstack_url:
         raise NetworkUnavailable("no LoRaWAN network server is configured")
     try:

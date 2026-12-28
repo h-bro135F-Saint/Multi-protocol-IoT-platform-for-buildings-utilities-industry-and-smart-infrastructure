@@ -36,7 +36,7 @@ def test_every_route_needs_a_session(client):
     paths = client.get("/openapi.json").json()["paths"]
     checked = 0
     for path, methods in paths.items():
-        if path in ("/health", "/status", *(f"{V1}/auth/{open_}" for open_ in ("login", "logout", "forgot", "link", "link/password"))):
+        if path in ("/health", "/status", f"{V1}/demo/warm", *(f"{V1}/auth/{open_}" for open_ in ("login", "logout", "forgot", "link", "link/password"))):
             continue
         for method in methods:
             url = path

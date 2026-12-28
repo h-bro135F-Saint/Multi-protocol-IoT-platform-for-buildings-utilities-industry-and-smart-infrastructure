@@ -95,6 +95,10 @@ def upgrade():
         DO $$ BEGIN
           IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'iot_api') THEN CREATE ROLE iot_api NOLOGIN; END IF;
         END $$;
+        -- On a hosted database our login is not a superuser, and may only act as this role once it is a member.
+        DO $$ BEGIN
+          IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN GRANT iot_api TO CURRENT_USER; END IF;
+        END $$;
         GRANT USAGE ON SCHEMA public TO iot_api;
     """)
     conn = op.get_bind()

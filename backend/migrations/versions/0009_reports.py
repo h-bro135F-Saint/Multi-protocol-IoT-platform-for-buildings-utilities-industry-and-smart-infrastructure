@@ -6,6 +6,28 @@ revision = "0009"
 down_revision = "0008"
 
 
+# Good readings per hour. Reports read this instead of every single reading.
+HOURLY = """
+          SELECT time_bucket('1 hour', observed_at) AS hour, tenant_id, device_id, metric, channel,
+            first(value, observed_at) AS first, last(value, observed_at) AS last, min(value) AS min, max(value) AS max,
+            avg(value) AS avg, count(*) AS n, min(observed_at) AS first_at, max(observed_at) AS last_at
+          FROM telemetry_readings WHERE quality = 'good' AND value IS NOT NULL
+          GROUP BY 1, 2, 3, 4, 5"""
+
+
+def hourly():
+    """Some hosted databases have only the open-source part of TimescaleDB, which cannot keep the hours up to date by itself. There they
+    are worked out each time, which is right but slow: enough for a demo. As the caller, so that a customer still sees only its own."""
+    if op.get_bind().exec_driver_sql("SELECT current_setting('timescaledb.license')").scalar() == "apache":
+        op.execute(f"CREATE VIEW telemetry_hourly WITH (security_invoker = true) AS {HOURLY}")
+        return
+    # No start: a reading that arrives weeks late still corrects its hour. Only changed hours are worked out again.
+    op.execute(f"""
+        CREATE MATERIALIZED VIEW telemetry_hourly WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS {HOURLY} WITH NO DATA;
+        SELECT add_continuous_aggregate_policy('telemetry_hourly', start_offset => NULL, end_offset => INTERVAL '2 hours',
+                                               schedule_interval => INTERVAL '30 minutes')""")
+
+
 def upgrade():
     op.execute("""
         ALTER TABLE sites ADD latitude double precision CHECK (latitude BETWEEN -90 AND 90),
@@ -17,17 +39,9 @@ def upgrade():
         -- A meter behind another meter would be counted twice in the site's total.
         ALTER TABLE devices ADD in_site_total boolean NOT NULL DEFAULT true;
 
-        -- Good readings per hour. Reports read this instead of every single reading.
-        CREATE MATERIALIZED VIEW telemetry_hourly WITH (timescaledb.continuous, timescaledb.materialized_only = false) AS
-          SELECT time_bucket('1 hour', observed_at) AS hour, tenant_id, device_id, metric, channel,
-            first(value, observed_at) AS first, last(value, observed_at) AS last, min(value) AS min, max(value) AS max,
-            avg(value) AS avg, count(*) AS n, min(observed_at) AS first_at, max(observed_at) AS last_at
-          FROM telemetry_readings WHERE quality = 'good' AND value IS NOT NULL
-          GROUP BY 1, 2, 3, 4, 5 WITH NO DATA;
-        -- No start: a reading that arrives weeks late still corrects its hour. Only changed hours are worked out again.
-        SELECT add_continuous_aggregate_policy('telemetry_hourly', start_offset => NULL, end_offset => INTERVAL '2 hours',
-                                               schedule_interval => INTERVAL '30 minutes');
-
+    """)
+    hourly()
+    op.execute("""
         CREATE TABLE prices (
           tenant_id uuid NOT NULL,
           site_id uuid NOT NULL,

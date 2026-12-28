@@ -5,7 +5,7 @@ GitHub can run the whole demo on one of its own computers and show it in your br
 ## Start
 
 1. Open [this link](https://codespaces.new/h-bro135F-Saint/Multi-protocol-IoT-platform-for-buildings-utilities-industry-and-smart-infrastructure?quickstart=1), signed in to GitHub, and press the green button. If it asks for a machine, take **2-core**.
-2. Wait. An editor opens, and a window at the bottom of it shows the progress. The first time takes about MINUTES minutes.
+2. Wait. An editor opens, and a window at the bottom of it shows the progress. The first time takes about 5 minutes.
 3. When it says "The platform is running", hold Ctrl and click the address below it. If GitHub asks whether you want to continue, say yes.
 4. Sign in with `admin@demo.example` and the password `demo-password`. The [README](../README.md#run-it) lists the other users and what to watch.
 
@@ -14,7 +14,7 @@ If the platform did not start, type `bash .devcontainer/start.sh` in the window 
 ## Stop
 
 Open [github.com/codespaces](https://github.com/codespaces), press the three dots beside it and choose **Stop codespace**. Closing the browser is not enough: it then goes on for another 30 minutes.
-Next time, open it from the same page. It starts in about AGAIN and still has your data.
+Next time, open it from the same page. It starts in about a minute and still has your data.
 
 It also stops by itself when nothing has happened **in the editor** for 30 minutes. Clicking in the platform does not count. For a longer demonstration, raise the time to at most 4 hours at
 [github.com/settings/codespaces](https://github.com/settings/codespaces). That counts for codespaces made afterwards.
@@ -22,7 +22,7 @@ It also stops by itself when nothing has happened **in the editor** for 30 minut
 ## What is free
 
 GitHub [gives](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces) a free personal account 120 hours a month, which a 2-core machine uses twice as fast: **60 hours a month**. It also gives 15 GB of storage, and this
-codespace takes about SIZE GB. **Without a payment method in your GitHub account nothing can be charged**: when the free part is used up, codespaces stop until the next month. If a card is saved there, look at
+codespace takes about 4 to 5 GB. **Without a payment method in your GitHub account nothing can be charged**: when the free part is used up, codespaces stop until the next month. If a card is saved there, look at
 [your budgets](https://github.com/settings/billing/budgets) first and set Codespaces to 0 dollars.
 
 Keep only one codespace. GitHub deletes one that has not been opened for 30 days, with its data.

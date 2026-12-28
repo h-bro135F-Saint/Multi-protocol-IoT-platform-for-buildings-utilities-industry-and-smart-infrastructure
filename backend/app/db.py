@@ -7,10 +7,13 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+# A connection that died without a word is noticed within seconds, not after a quarter of an hour.
+ALIVE = {"keepalives_idle": 20, "keepalives_interval": 5, "keepalives_count": 3, "tcp_user_timeout": 15000}
+
 
 def make_pool(url: str, size: int = 10) -> ConnectionPool:
     return ConnectionPool(url, min_size=1, max_size=size, open=False, check=ConnectionPool.check_connection,
-                          kwargs={"row_factory": dict_row, "options": "-c timezone=UTC"})
+                          kwargs={"row_factory": dict_row, "options": "-c timezone=UTC", **ALIVE})
 
 
 def get_db(request: Request) -> Iterator[Connection]:

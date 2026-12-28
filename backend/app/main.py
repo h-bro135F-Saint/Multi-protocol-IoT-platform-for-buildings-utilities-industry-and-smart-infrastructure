@@ -29,7 +29,7 @@ from app import (
 )
 from app.auth import signed_in
 from app.config import settings
-from app.db import make_pool
+from app.db import ALIVE, make_pool
 
 log = logging.getLogger("api")
 
@@ -44,7 +44,7 @@ async def listen(app: FastAPI) -> None:
     """Relays database notifications to the open dashboards of the same tenant."""
     while True:
         try:
-            async with await psycopg.AsyncConnection.connect(settings().database_url, autocommit=True) as conn:
+            async with await psycopg.AsyncConnection.connect(settings().database_url, autocommit=True, **ALIVE) as conn:
                 await conn.execute("LISTEN tenant_events")
                 async for note in conn.notifies():
                     event = json.loads(note.payload)

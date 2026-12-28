@@ -32,7 +32,9 @@ def pool(db, monkeypatch):
 def test_a_round_makes_every_device_report_once(db, pool, monkeypatch):
     monkeypatch.setattr(demo, "SILENT_AT", range(0))
     assert demo.live(pool)
-    assert db.execute("SELECT external_id FROM devices WHERE last_seen_at IS NULL").fetchall() == []
+    # Other tests leave a device behind that the demo does not know.
+    quiet = db.execute("SELECT external_id FROM devices WHERE last_seen_at IS NULL AND external_id = ANY(%s)", [list(demo.KNOWN)])
+    assert quiet.fetchall() == []
     assert db.execute("SELECT reason FROM quarantined_messages").fetchall() == []
     assert db.execute("SELECT error FROM raw_events WHERE status = 'rejected'").fetchall() == []
     assert not demo.live(pool), "another round comes only after a while"

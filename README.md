@@ -12,6 +12,10 @@ manufacturer. The same list, with an installation guide, is on every model's pag
 
 ## Run it
 
+**In the browser, with nothing to install:** [open it in GitHub Codespaces](docs/codespaces.md). It is free for 60 hours a month.
+
+On your own computer:
+
 You need Docker Desktop (Windows, macOS) or Docker Engine with Compose (Linux).
 
 ```

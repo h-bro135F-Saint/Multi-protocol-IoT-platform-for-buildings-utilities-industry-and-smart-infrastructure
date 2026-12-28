@@ -1,0 +1,16 @@
+{
+  // GitHub Codespaces: the demo in the browser, for free. See docs/codespaces.md.
+  // No image is named on purpose. GitHub then takes its own, which is not counted in the free storage and has Docker in it.
+  "name": "IoT platform demo",
+  "hostRequirements": {"cpus": 2, "memory": "8gb", "storage": "32gb"},
+  "postCreateCommand": "test -e .env || cp .env.example .env",
+  // Runs in a terminal that people see, each time the codespace is opened.
+  "postAttachCommand": "bash .devcontainer/start.sh",
+  "forwardPorts": [3000, 8025],
+  "portsAttributes": {
+    "3000": {"label": "IoT platform", "onAutoForward": "silent"},
+    "8025": {"label": "Demo mailbox", "onAutoForward": "silent"}
+  },
+  "otherPortsAttributes": {"onAutoForward": "ignore"},
+  "customizations": {"codespaces": {"openFiles": ["docs/codespaces.md"], "disableAutomaticConfiguration": true}}
+}

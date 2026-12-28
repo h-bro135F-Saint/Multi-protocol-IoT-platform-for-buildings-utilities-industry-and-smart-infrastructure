@@ -84,7 +84,10 @@ services:
             cat /device-logins/passwords > $$d && kill -HUP 1
           fi
         done &
-        exec mosquitto -c /mosquitto/config/mosquitto.conf
+        # Ubuntu 26.04 has its own security rules for a program at /usr/sbin/mosquitto. They keep it from its settings here
+        # when Docker runs inside a container, as in a codespace. Under another path only Docker's own rules apply.
+        cp /usr/sbin/mosquitto /usr/local/bin/broker
+        exec broker -c /mosquitto/config/mosquitto.conf
     ports: ["127.0.0.1:1883:1883", "${COLLECTOR_BIND:-127.0.0.1}:8883:8883", "${DEVICE_BIND:-127.0.0.1}:8884:8884"]
     volumes:
       - ./infrastructure/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro

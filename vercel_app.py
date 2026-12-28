@@ -13,7 +13,7 @@ for name, value in {"ENVIRONMENT": "public-demo", "DEMO_LIVE": "true", "STREAM_S
                     "PUBLIC_URL": f"https://{os.environ.get('VERCEL_PROJECT_PRODUCTION_URL', 'localhost')}"}.items():
     os.environ.setdefault(name, value)
 
-from app.main import app  # noqa: E402, F401  Vercel looks for this name at the top level
+from app.main import app  # noqa: F401  Vercel looks for this name at the top level
 
 
 def prepare() -> None:

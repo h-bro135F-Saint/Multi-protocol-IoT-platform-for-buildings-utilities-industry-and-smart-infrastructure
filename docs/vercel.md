@@ -18,7 +18,7 @@ Vercel runs code only while someone is asking for something. The platform's work
 2. In the project under **Storage**, create a **Neon** database, Free plan, Frankfurt, and connect it. That sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
 3. Environment variables: `JWT_SECRET` and `DATA_KEY` (32 or more random characters each), and `DEMO_PASSWORD` (12 or more; not the one from the README).
 4. Deploy. The build creates the tables and the demo customers.
-5. Open `/api/v1/demo/warm` a few times, until `still_to_fill` is 0. It fills in five weeks of history and needs no sign-in.
+5. Open `/api/v1/demo/warm` a few times, until `still_to_fill` is 0. It fills in four weeks of history and needs no sign-in.
 
 The demo users are those in the [README](../README.md#run-it). `DEMO_PASSWORD` counts only the first time: people keep the password they were made with.
 

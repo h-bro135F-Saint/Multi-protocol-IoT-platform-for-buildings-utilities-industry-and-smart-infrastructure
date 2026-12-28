@@ -36,7 +36,9 @@ CYCLE = 720
 SILENT, SILENT_AT = "a84041000181c005", range(420, 620)
 # What is filled in: the whole fleet over a day, and weeks of the two devices that early warnings have something to say about.
 RECENT_S, RECENT_STEP = DAY, 900
-WEEKS_S, WEEKS_STEP = 35 * DAY, 1800
+# Not 30 days or more: a wired device that reports something that old is taken to have a wrong clock, and its reading counts as new.
+WEEKS_S, WEEKS_STEP = 29 * DAY, 1800
+KEEP_S = 36 * DAY
 # The newest quarter of an hour is not filled in: readings that recent would raise alarms, out of order.
 NOT_YET_S = 1000
 LIVE_LOCK, FILL_LOCK = 7301, 7302
@@ -159,11 +161,16 @@ def missing(conn, now: float) -> list[tuple[float, bool]]:
     return out
 
 
-def fill(pool, seconds: float) -> int:
-    """Fills in history for so many seconds. Returns how many times are still missing. Can be cut off at any moment."""
+def fill(pool, seconds: float, tried: set | None = None) -> int:
+    """Fills in history for so many seconds. Returns how many times are still missing. Can be cut off at any moment.
+
+    `tried` remembers what was played before. A visitor may have removed the device that shows what is missing, and
+    playing the same hours forever would use up the free computing time.
+    """
+    tried = set() if tried is None else tried
     until = time.monotonic() + seconds
     with pool.connection(timeout=5) as conn:
-        gaps = missing(conn, time.time())
+        gaps = [g for g in missing(conn, time.time()) if g not in tried]
     for n, (when, whole) in enumerate(gaps):
         if time.monotonic() > until:
             return len(gaps) - n
@@ -174,6 +181,7 @@ def fill(pool, seconds: float) -> int:
             for ext in now["devices"]:
                 if whole or ext in TOLD:
                     _play(conn, now, ext, when, live=False)
+        tried.add((when, whole))
     return 0
 
 
@@ -184,6 +192,7 @@ class Player:
         self.pool = pool
         self.busy, self.waiting = threading.Lock(), threading.Lock()
         self.tidied = self.looked = 0.0
+        self.tried: set = set()
 
     def _free(self, wait: float) -> bool:
         """Only one request may wait, because each one that waits takes a thread from the visitors."""
@@ -201,7 +210,7 @@ class Player:
             return {"played": False}
         try:
             played = live(self.pool)
-            left = fill(self.pool, 8) if played else None
+            left = fill(self.pool, 8, self.tried) if played else None
             # The early warnings learn once a day, so they wait until there is something to learn from.
             if left == 0 and time.monotonic() - self.looked > 60:
                 self.looked = time.monotonic()
@@ -211,7 +220,7 @@ class Player:
                 with self.pool.connection(timeout=5) as conn:
                     tidy(conn)
                     conn.execute("DELETE FROM quarantined_messages WHERE received_at < now() - interval '1 day'")
-                    conn.execute("DELETE FROM telemetry_readings WHERE observed_at < now() - make_interval(secs => %s)", [WEEKS_S + DAY])
+                    conn.execute("DELETE FROM telemetry_readings WHERE observed_at < now() - make_interval(secs => %s)", [KEEP_S])
             return {"played": played, "still_to_fill": left}
         except Exception:
             log.exception("the demo could not play")
